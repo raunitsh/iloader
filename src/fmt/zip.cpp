@@ -4,17 +4,18 @@
 namespace fmt
 {
 
-static const u32 LocalHeaderSignature   = 0x04034b50;
-static const u32 CentralHeaderSignature = 0x02014b50;
-static const u32 EndSignature           = 0x06054b50;
-static const u32 End64Signature         = 0x06064b50;
-static const u32 End64LocatorSignature  = 0x07064b50;
-static const u16 MethodStored           = 0;
-static const u16 MethodDeflate          = 8;
-static const u32 UnixTypeMask           = 0170000;
-static const u32 UnixSymlink            = 0120000;
-static const u32 UnixDirectory          = 0040000;
-static const u16 MadeByUnix             = (3 << 8) | 45;        // Unix, spec version 4.5.
+static const u32   LocalHeaderSignature   = 0x04034b50;
+static const u32   CentralHeaderSignature = 0x02014b50;
+static const u32   EndSignature           = 0x06054b50;
+static const u32   End64Signature         = 0x06064b50;
+static const u32   End64LocatorSignature  = 0x07064b50;
+static const u16   MethodStored           = 0;
+static const u16   MethodDeflate          = 8;
+static const u32   UnixTypeMask           = 0170000;
+static const u32   UnixSymlink            = 0120000;
+static const u32   UnixDirectory          = 0040000;
+static const usize SampleSize             = 64 * 1024;
+static const u16   MadeByUnix             = (3 << 8) | 45;        // Unix, spec version 4.5.
 
 static rt::Error
 ZipError (const char * what)
@@ -289,9 +290,17 @@ void
 ZipWriter::AddFile (rt::StrView path, const u8 * data, usize size, u32 mode, bool compress)
 {
     rt::Bytes compressed;
+    rt::Bytes sample;
     u32       crc;
 
     crc = Crc32 (data, size);
+    if (compress && size > SampleSize * 4)
+    {
+        // Already-compressed or encrypted content (most large app assets) doesn't shrink;
+        // a sample decides before spending time on the whole file.
+        sample   = Deflate (data, SampleSize);
+        compress = sample.Size () < SampleSize * 9 / 10;
+    }
     if (compress && size > 64)
     {
         compressed = Deflate (data, size);

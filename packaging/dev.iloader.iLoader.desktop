@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=iLoader
+GenericName=iOS App Installer
+Comment=Sign and install .ipa files on iPhone and iPad with an Apple ID
+Exec=iloader %f
+Icon=dev.iloader.iLoader
+Terminal=false
+Categories=Utility;Development;
+Keywords=iPhone;iPad;iOS;ipa;sideload;
+MimeType=application/x-ios-app;
+StartupWMClass=dev.iloader.iLoader

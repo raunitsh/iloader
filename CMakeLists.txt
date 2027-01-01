@@ -155,3 +155,8 @@ add_custom_target(check
     DEPENDS ${ILOADER_CHECK_DEPENDS}
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
     USES_TERMINAL)
+
+include(GNUInstallDirs)
+install(TARGETS iloader iloader-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES packaging/dev.iloader.iLoader.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES packaging/dev.iloader.iLoader.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)

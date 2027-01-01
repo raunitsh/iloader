@@ -42,11 +42,13 @@ main (int argc, char ** argv)
     int          i;
     const char * render;
     const char * script;
+    const char * open_path;
     f32          scale;
 
-    render = nullptr;
-    script = nullptr;
-    scale  = 1.0f;
+    render    = nullptr;
+    script    = nullptr;
+    open_path = nullptr;
+    scale     = 1.0f;
     for (i = 1; i < argc; i++)
     {
         if (strcmp (argv[i], "-v") == 0)
@@ -74,6 +76,10 @@ main (int argc, char ** argv)
         {
             printf ("iloader %s\n", ILOADER_VERSION);
             return 0;
+        }
+        else if (argv[i][0] != '-')
+        {
+            open_path = argv[i];
         }
     }
     status = net::CryptoInit ();
@@ -115,6 +121,10 @@ main (int argc, char ** argv)
         fprintf (stderr, "iloader: %s\n", status.error.what);
         delete app;
         return 1;
+    }
+    if (open_path != nullptr)
+    {
+        app->ChooseIpa (open_path);
     }
     app->Run ();
     delete app;

@@ -1,0 +1,11 @@
+# iLoader writes this automatically (Settings > Automatic refresh, or `iloader-cli timer on`).
+[Unit]
+Description=Refresh iLoader apps every 6 hours
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
