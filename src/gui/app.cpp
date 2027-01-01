@@ -1056,6 +1056,8 @@ App::DrawAccount (ui::Rect area)
     bool       submit;
     Job        job;
     rt::String expiry;
+    bool       signing_in;
+    rt::String stage;
 
     y    = DrawPageHeader (area, "Account", "iLoader signs apps with your Apple ID's free developer certificate.");
     busy = IsBusy ();
@@ -1102,7 +1104,19 @@ App::DrawAccount (ui::Rect area)
         password.Clear ();
         ui.focus = 0;
     }
-    ui.Label (card.x + 24, card.y + 262, "Your password goes only to Apple and is never stored.", 12, ui.theme.muted, &regular);
+    pthread_mutex_lock (&worker.mutex);
+    signing_in = worker.busy && worker.current == JobType::SignIn;
+    stage      = worker.stage.Clone ();
+    pthread_mutex_unlock (&worker.mutex);
+    if (signing_in)
+    {
+        ui.Spinner (card.x + 32, card.y + 270, 7);
+        ui.Label (card.x + 48, card.y + 262, stage.Empty () ? rt::StrView ("Contacting Apple…") : stage.View (), 12, ui.theme.text, &medium);
+    }
+    else
+    {
+        ui.Label (card.x + 24, card.y + 262, "Your password goes only to Apple and is never stored.", 12, ui.theme.muted, &regular);
+    }
     ui.Paragraph (card.x + card.w + 32, card.y + 24, area.w - card.w - 32, "Apple may ask for a verification code; it appears here when needed.\n\nA free Apple ID can keep 3 sideloaded apps active, each valid for 7 days. iLoader refreshes them automatically when enabled in Settings.", 13, ui.theme.muted);
 }
 

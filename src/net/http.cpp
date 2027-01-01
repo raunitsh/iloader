@@ -4,6 +4,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 namespace net
 {
@@ -378,15 +379,29 @@ HttpSend (const HttpRequest & request)
     HttpResponse           response;
     rt::StrView            length;
     rt::StrView            status_text;
+    i32                    attempt;
 
     if (!url.Parse (request.url.View ()))
     {
         return rt::Result<HttpResponse>::Fail (HttpError ("bad URL"));
     }
-    tls    = nullptr;
-    status = OpenConnection (url, request.extra_ca_der, request.extra_ca_size, request.timeout_ms, &socket, &tls);
+    // Connecting and the TLS handshake send nothing of the request yet, so retrying a dropped
+    // connection is always safe; busy servers drop handshakes now and then.
+    for (attempt = 0; attempt < 3; attempt++)
+    {
+        tls    = nullptr;
+        status = OpenConnection (url, request.extra_ca_der, request.extra_ca_size, request.timeout_ms, &socket, &tls);
+        if (!status.Failed ())
+        {
+            break;
+        }
+        rt::LogDebug ("connecting to %s failed (%s), attempt %d of 3", url.host.CStr (), status.error.what, attempt + 1);
+        socket.Close ();
+        usleep (800000 * (useconds_t) (attempt + 1));
+    }
     if (status.Failed ())
     {
+        rt::LogWarn ("could not connect to %s: %s", url.host.CStr (), status.error.what);
         return rt::Result<HttpResponse>::Fail (status.error);
     }
     stream = tls != nullptr ? (Stream *) tls : (Stream *) &socket;

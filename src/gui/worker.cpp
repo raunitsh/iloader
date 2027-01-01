@@ -279,7 +279,7 @@ Worker::Run ()
                 Probe (job, &result);
                 break;
             case JobType::SignIn:
-                SetStage (this, "Signing in to Apple", -1);
+                SetStage (this, "Getting anisette data…", -1);
                 LoadAnisette (&anisette);
                 account = core::SignIn (job.text.View (), job.secret.View (), &anisette, AskCode, this);
                 job.secret.Clear ();
