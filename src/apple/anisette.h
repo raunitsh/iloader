@@ -50,6 +50,7 @@ struct AnisetteProvider
 
     rt::Status FetchClientInfo ();
     rt::Status Provision ();
+    rt::Status ProvisionWithRetries ();
     // anisette v1: headers from the server's own provisioned identity (shared by its users).
     rt::Result<AnisetteData> FetchShared ();
     rt::String               LocalUserId () const;

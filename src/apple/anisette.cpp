@@ -259,6 +259,11 @@ ApplePost (const AnisetteProvider & provider, rt::StrView url, fmt::Plist reques
     {
         return rt::Result<fmt::Plist>::Fail (response.error);
     }
+    if (response.value.status == 503)
+    {
+        rt::LogDebug ("Apple provisioning reply: HTTP 503");
+        return rt::Result<fmt::Plist>::Fail (AnisetteError ("Apple refused machine provisioning (HTTP 503)"));
+    }
     reply = fmt::ParsePlist (response.value.body.Data (), response.value.body.Size ());
     if (reply.Failed ())
     {
@@ -470,6 +475,55 @@ AnisetteProvider::FetchShared ()
     return rt::Result<AnisetteData>::Fail (AnisetteError ("could not get anisette data: Apple is not provisioning new machines from this network right now and no anisette server had a shared identity available; try again later or choose another anisette server"));
 }
 
+// Busy servers often fail one provisioning round and pass the next, so each server gets a few
+// tries before the next default server is used. A success pins that server.
+rt::Status
+AnisetteProvider::ProvisionWithRetries ()
+{
+    rt::Status status;
+    rt::String original;
+    rt::String original_client_info;
+    rt::String original_user_agent;
+    i32        attempt;
+    usize      i;
+
+    original             = server.Clone ();
+    original_client_info = client_info.Clone ();
+    original_user_agent  = user_agent.Clone ();
+    for (i = 0; i <= DefaultAnisetteServerCount; i++)
+    {
+        if (i > 0)
+        {
+            if (rt::StrView (DefaultAnisetteServers[i - 1]).Equals (original.View ()))
+            {
+                continue;
+            }
+            server = rt::String::From (DefaultAnisetteServers[i - 1]);
+            client_info.Clear ();
+            status = FetchClientInfo ();
+            if (status.Failed ())
+            {
+                continue;
+            }
+        }
+        for (attempt = 0; attempt < 3; attempt++)
+        {
+            rt::LogInfo ("anisette: provisioning with %s (attempt %d of 3)", server.CStr (), attempt + 1);
+            status = Provision ();
+            if (!status.Failed ())
+            {
+                return Save ();
+            }
+            // Apple's 503 on machine provisioning comes and goes, so it is retried like a busy server.
+            usleep (2000000);
+        }
+    }
+    server      = rt::Move (original);
+    client_info = rt::Move (original_client_info);
+    user_agent  = rt::Move (original_user_agent);
+    return status;
+}
+
 rt::Result<AnisetteData>
 AnisetteProvider::Fetch ()
 {
@@ -495,7 +549,7 @@ AnisetteProvider::Fetch ()
     {
         if (adi_pb.Empty ())
         {
-            status = Provision ();
+            status = ProvisionWithRetries ();
             if (status.Failed ())
             {
                 rt::LogWarn ("anisette v3 provisioning failed; trying the server's shared (v1) identity");
