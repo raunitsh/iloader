@@ -1,4 +1,5 @@
 #include "apple/devportal.h"
+#include "rt/encoding.h"
 #include "rt/log.h"
 #include "rt/time.h"
 
@@ -31,6 +32,7 @@ DevPortal::Call (rt::StrView action, fmt::Plist parameters)
     rt::Result<fmt::Plist>        reply;
     i64                           code;
     rt::StrView                   message;
+    rt::String                    prefix;
 
     anisette_data = anisette->Fetch ();
     if (anisette_data.Failed ())
@@ -65,7 +67,8 @@ DevPortal::Call (rt::StrView action, fmt::Plist parameters)
     reply = fmt::ParsePlist (response.value.body.Data (), response.value.body.Size ());
     if (reply.Failed ())
     {
-        rt::LogWarn ("developer services %.*s: HTTP %d, unreadable body (Content-Type %.*s, %zu bytes): %.*s", (int) action.size, action.data, response.value.status, (int) response.value.headers.Get ("Content-Type").size, response.value.headers.Get ("Content-Type").data, response.value.body.Size (), (int) (response.value.body.Size () < 400 ? response.value.body.Size () : 400), (const char *) response.value.body.Data ());
+        prefix = rt::HexEncode (response.value.body.Data (), response.value.body.Size () < 16 ? response.value.body.Size () : 16);
+        rt::LogWarn ("developer services %.*s: HTTP %d, unreadable body (Content-Type %.*s, Content-Encoding %.*s, %zu bytes, starts %s)", (int) action.size, action.data, response.value.status, (int) response.value.headers.Get ("Content-Type").size, response.value.headers.Get ("Content-Type").data, (int) response.value.headers.Get ("Content-Encoding").size, response.value.headers.Get ("Content-Encoding").data, response.value.body.Size (), prefix.CStr ());
         return rt::Result<fmt::Plist>::Fail (PortalError ("unexpected reply from Apple's developer services"));
     }
     code = reply.value.GetInteger ("resultCode", -1);

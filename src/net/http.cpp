@@ -1,4 +1,5 @@
 #include "net/http.h"
+#include "fmt/inflate.h"
 #include "rt/encoding.h"
 #include "rt/log.h"
 
@@ -365,6 +366,60 @@ ReadChunkedBody (LineReader * reader, rt::Bytes * body)
     }
 }
 
+// Unwraps a gzip member (RFC 1952): header, raw DEFLATE data, CRC-32 and size trailer.
+rt::Result<rt::Bytes>
+Gunzip (const rt::Bytes & data)
+{
+    usize                 position;
+    u8                    flags;
+    rt::Result<rt::Bytes> inflated;
+
+    if (data.Size () < 18 || data[0] != 0x1f || data[1] != 0x8b || data[2] != 8)
+    {
+        return rt::Result<rt::Bytes>::Fail (HttpError ("bad gzip header"));
+    }
+    flags    = data[3];
+    position = 10;
+    if ((flags & 0x04) != 0 && position + 2 <= data.Size ())
+    {
+        position += 2 + rt::ReadU16Le (data.Data () + position);        // FEXTRA
+    }
+    if ((flags & 0x08) != 0)
+    {
+        while (position < data.Size () && data[position] != 0)        // FNAME
+        {
+            position++;
+        }
+        position++;
+    }
+    if ((flags & 0x10) != 0)
+    {
+        while (position < data.Size () && data[position] != 0)        // FCOMMENT
+        {
+            position++;
+        }
+        position++;
+    }
+    if ((flags & 0x02) != 0)
+    {
+        position += 2;        // FHCRC
+    }
+    if (position + 8 > data.Size ())
+    {
+        return rt::Result<rt::Bytes>::Fail (HttpError ("truncated gzip data"));
+    }
+    inflated = fmt::Inflate (data.Data () + position, data.Size () - position - 8, rt::ReadU32Le (data.Data () + data.Size () - 4));
+    if (inflated.Failed ())
+    {
+        return inflated;
+    }
+    if (fmt::Crc32 (inflated.value.Data (), inflated.value.Size ()) != rt::ReadU32Le (data.Data () + data.Size () - 8))
+    {
+        return rt::Result<rt::Bytes>::Fail (HttpError ("gzip checksum mismatch"));
+    }
+    return inflated;
+}
+
 rt::Result<HttpResponse>
 HttpSend (const HttpRequest & request)
 {
@@ -381,6 +436,7 @@ HttpSend (const HttpRequest & request)
     rt::StrView            length;
     rt::StrView            status_text;
     i32                    attempt;
+    rt::Result<rt::Bytes>  unzipped;
 
     if (!url.Parse (request.url.View ()))
     {
@@ -471,6 +527,16 @@ HttpSend (const HttpRequest & request)
     if (status.Failed ())
     {
         return rt::Result<HttpResponse>::Fail (status.error);
+    }
+    // Apple's developer services compress replies even when not asked to.
+    if (EqualsIgnoreCase (response.headers.Get ("Content-Encoding"), "gzip") && !response.body.Empty ())
+    {
+        unzipped = Gunzip (response.body);
+        if (unzipped.Failed ())
+        {
+            return rt::Result<HttpResponse>::Fail (unzipped.error);
+        }
+        response.body = rt::Move (unzipped.value);
     }
     return rt::Result<HttpResponse>::Ok (rt::Move (response));
 }

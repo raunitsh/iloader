@@ -2,6 +2,7 @@
 #include "apple/gsa.h"
 #include "apple/srp.h"
 #include "fmt/json.h"
+#include "net/http.h"
 #include "net/tls.h"
 #include "rt/file.h"
 
@@ -89,4 +90,21 @@ TestJson ()
     CHECK (fmt::ParseJson ("{\"a\": }").Failed ());
     CHECK (fmt::ParseJson ("[1, 2").Failed ());
     CHECK (fmt::ParseJson ("{} x").Failed ());
+}
+
+// Apple's developer services send gzip bodies; the fixture comes from Python's gzip module.
+void
+TestGunzip ()
+{
+    rt::Result<rt::Bytes> file;
+    rt::Result<rt::Bytes> plain;
+    rt::Bytes             corrupt;
+
+    file = rt::ReadFile (ILOADER_TEST_DATA "/hello.gz");
+    CHECK (!file.Failed ());
+    plain = net::Gunzip (file.value);
+    CHECK (!plain.Failed () && plain.value.Size () == 25 * 20 && rt::BytesView (plain.value).StartsWith ("<plist>hello gzip</plist>"));
+    corrupt = rt::BytesClone (file.value);
+    corrupt[corrupt.Size () - 6] ^= 0xFF;
+    CHECK (net::Gunzip (corrupt).Failed ());
 }

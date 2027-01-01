@@ -83,6 +83,9 @@ struct WebSocket
     rt::Status ReadExact (void * out, usize size);
 };
 
+// Decompresses a gzip member (exposed for tests).
+rt::Result<rt::Bytes> Gunzip (const rt::Bytes & data);
+
 // Percent-encodes everything except unreserved characters.
 rt::String UrlEncode (rt::StrView text);
 

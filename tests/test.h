@@ -47,3 +47,4 @@ void TestFontGlyphBounds ();
 void TestKeymapParse ();
 void TestKeymapFromCompositor ();
 void TestCanvasClip ();
+void TestGunzip ();

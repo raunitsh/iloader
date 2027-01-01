@@ -47,6 +47,7 @@ static const TestCase AllTests[] = {
     {"apple.srp_vectors", TestSrpVectors},
     {"apple.srp_rejects_bad_server", TestSrpRejectsBadServer},
     {"fmt.json", TestJson},
+    {"net.gunzip", TestGunzip},
     {"ui.font_glyph_bounds", TestFontGlyphBounds},
     {"ui.keymap_parse", TestKeymapParse},
     {"ui.keymap_from_compositor", TestKeymapFromCompositor},
