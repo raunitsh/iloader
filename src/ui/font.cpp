@@ -36,7 +36,7 @@ U32 (const rt::Bytes & data, u32 offset)
 }
 
 Font::Font () :
-    data (), glyf (0), loca (0), hmtx (0), cmap_subtable (0), cmap_format (0), units_per_em (1000), ascender (0), descender (0), line_gap (0), long_metrics (0), glyph_count (0), long_loca (false), cache (), cache_index ()
+    data (), glyf (0), loca (0), hmtx (0), cmap_subtable (0), cmap_format (0), units_per_em (1000), ascender (0), descender (0), line_gap (0), long_metrics (0), glyph_count (0), long_loca (false), cache (), cache_index (), ascii_glyphs ()
 {
 }
 
@@ -160,11 +160,21 @@ Font::Load (rt::StrView path)
     {
         cache_index[i] = -1;
     }
+    for (i = 0; i < 128; i++)
+    {
+        ascii_glyphs[i] = LookupGlyph (i);
+    }
     return rt::Status::Ok ();
 }
 
 u32
 Font::GlyphIndex (u32 codepoint) const
+{
+    return codepoint < 128 ? ascii_glyphs[codepoint] : LookupGlyph (codepoint);
+}
+
+u32
+Font::LookupGlyph (u32 codepoint) const
 {
     u32 groups;
     u32 low;

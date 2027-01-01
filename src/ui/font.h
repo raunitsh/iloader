@@ -36,13 +36,15 @@ struct Font
     u16                  glyph_count;
     bool                 long_loca;
     rt::Vec<GlyphBitmap> cache;
-    rt::Vec<i32>         cache_index;        // Open-addressed hash of cache positions (-1 = empty).
+    rt::Vec<i32>         cache_index;
+    u32                  ascii_glyphs[128];        // Codepoint -> glyph for ASCII, filled at load.        // Open-addressed hash of cache positions (-1 = empty).
 
     Font ();
 
     rt::Status Load (rt::StrView path);
 
     u32 GlyphIndex (u32 codepoint) const;
+    u32 LookupGlyph (u32 codepoint) const;        // cmap search, uncached.
     f32 Advance (u32 glyph, f32 pixel_size) const;
     f32 Ascent (f32 pixel_size) const;
     f32 Descent (f32 pixel_size) const;        // Positive, below the baseline.

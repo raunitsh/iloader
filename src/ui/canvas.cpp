@@ -144,7 +144,7 @@ Premultiply (Color color, f32 coverage)
     return (a << 24) | (r << 16) | (g << 8) | b;
 }
 
-static u32
+static inline u32
 Over (u32 destination, u32 source)
 {
     u32 inverse;
@@ -162,6 +162,32 @@ Over (u32 destination, u32 source)
     ag = ((destination >> 8) & 0x00FF00FFu) * inverse + 0x00800080u;
     ag = (ag + ((ag >> 8) & 0x00FF00FFu)) & 0xFF00FF00u;
     return source + rb + ag;
+}
+
+// Scales a premultiplied colour by a8 / 256 (a8 in 0..256), two channels at a time.
+static inline u32
+ScalePremultiplied (u32 premultiplied, u32 a8)
+{
+    u32 rb;
+    u32 ag;
+
+    rb = (((premultiplied & 0x00FF00FFu) * a8) >> 8) & 0x00FF00FFu;
+    ag = (((premultiplied >> 8) & 0x00FF00FFu) * a8) & 0xFF00FF00u;
+    return rb | ag;
+}
+
+// Blends premultiplied source into *pixel with fractional coverage (clamped to 0..1).
+static inline void
+Plot (u32 * pixel, u32 premultiplied, f32 coverage)
+{
+    u32 a8;
+
+    if (coverage <= 0.0f)
+    {
+        return;
+    }
+    a8     = coverage >= 1.0f ? 256u : (u32) (coverage * 256.0f + 0.5f);
+    *pixel = Over (*pixel, a8 == 256u ? premultiplied : ScalePremultiplied (premultiplied, a8));
 }
 
 void
@@ -239,7 +265,7 @@ Canvas::FillRect (Rect logical, Color color)
             }
             else
             {
-                BlendPixel (px, py, color, cover_x * cover_y);
+                Plot (&pixels[py * stride + px], solid, cover_x * cover_y);
             }
         }
     }
@@ -322,18 +348,26 @@ Canvas::FillRoundedRect (Rect logical, f32 radius, Color color)
                     }
                     else
                     {
-                        BlendPixel (px, py, color, cover_y);
+                        Plot (&pixels[py * stride + px], solid, cover_y);
                     }
                     continue;
                 }
-                BlendPixel (px, py, color, (fminf ((f32) (px + 1), x1) - fmaxf ((f32) px, x0)) * cover_y);
+                Plot (&pixels[py * stride + px], solid, (fminf ((f32) (px + 1), x1) - fmaxf ((f32) px, x0)) * cover_y);
             }
             continue;
         }
         for (px = left; px < right; px++)
         {
-            distance = RoundedRectDistance ((f32) px + 0.5f - cx, (f32) py + 0.5f - cy, hx, hy, r);
-            BlendPixel (px, py, color, 0.5f - distance);
+            // Between the corners the edge is straight: distance is just the vertical one.
+            if (fabsf ((f32) px + 0.5f - cx) < hx - r)
+            {
+                distance = fabsf ((f32) py + 0.5f - cy) - hy;
+            }
+            else
+            {
+                distance = RoundedRectDistance ((f32) px + 0.5f - cx, (f32) py + 0.5f - cy, hx, hy, r);
+            }
+            Plot (&pixels[py * stride + px], solid, 0.5f - distance);
         }
     }
 }
@@ -356,11 +390,13 @@ Canvas::StrokeRoundedRect (Rect logical, f32 radius, f32 thickness, Color color)
     f32  distance;
     f32  coverage;
     Rect clip;
+    u32  solid;
     i32  inner_left;
     i32  inner_right;
     bool straight;
 
     clip        = clips.Last ();
+    solid       = Premultiply (color, 1.0f);
     cx          = (logical.x + logical.w * 0.5f) * scale;
     cy          = (logical.y + logical.h * 0.5f) * scale;
     hx          = logical.w * 0.5f * scale;
@@ -383,13 +419,21 @@ Canvas::StrokeRoundedRect (Rect logical, f32 radius, f32 thickness, Color color)
             {
                 px = inner_right;
             }
-            distance = RoundedRectDistance ((f32) px + 0.5f - cx, (f32) py + 0.5f - cy, hx, hy, r);
+            if (fabsf ((f32) px + 0.5f - cx) < hx - r)
+            {
+                distance = fabsf ((f32) py + 0.5f - cy) - hy;
+            }
+            else if (fabsf ((f32) py + 0.5f - cy) < hy - r)
+            {
+                distance = fabsf ((f32) px + 0.5f - cx) - hx;
+            }
+            else
+            {
+                distance = RoundedRectDistance ((f32) px + 0.5f - cx, (f32) py + 0.5f - cy, hx, hy, r);
+            }
             // Inside band [-t, 0] of the shape boundary.
             coverage = fminf (0.5f - distance, distance + t + 0.5f);
-            if (coverage > 0.0f)
-            {
-                BlendPixel (px, py, color, coverage);
-            }
+            Plot (&pixels[py * stride + px], solid, coverage);
         }
     }
 }
@@ -422,8 +466,10 @@ Canvas::Line (f32 x0, f32 y0, f32 x1, f32 y1, f32 thickness, Color color)
     f32  qy;
     f32  distance;
     Rect clip;
+    u32  solid;
 
     clip           = clips.Last ();
+    solid          = Premultiply (color, 1.0f);
     ax             = x0 * scale;
     ay             = y0 * scale;
     bx             = x1 * scale;
@@ -446,7 +492,7 @@ Canvas::Line (f32 x0, f32 y0, f32 x1, f32 y1, f32 thickness, Color color)
             qx       = qx - dx * t;
             qy       = qy - dy * t;
             distance = sqrtf (qx * qx + qy * qy) - half;
-            BlendPixel (px, py, color, 0.5f - distance);
+            Plot (&pixels[py * stride + px], solid, 0.5f - distance);
         }
     }
 }
@@ -457,6 +503,7 @@ Canvas::BlendMask (i32 px, i32 py, const u8 * mask, i32 mask_width, i32 mask_hei
     i32  x;
     i32  y;
     Rect clip;
+    u32  solid;
     i32  left;
     i32  right;
     i32  top;
@@ -464,6 +511,7 @@ Canvas::BlendMask (i32 px, i32 py, const u8 * mask, i32 mask_width, i32 mask_hei
     u8   value;
 
     clip   = clips.Last ();
+    solid  = Premultiply (color, 1.0f);
     left   = px > (i32) clip.x ? px : (i32) clip.x;
     top    = py > (i32) clip.y ? py : (i32) clip.y;
     right  = px + mask_width < (i32) (clip.x + clip.w) ? px + mask_width : (i32) (clip.x + clip.w);
@@ -475,7 +523,7 @@ Canvas::BlendMask (i32 px, i32 py, const u8 * mask, i32 mask_width, i32 mask_hei
             value = mask[(y - py) * mask_width + (x - px)];
             if (value != 0)
             {
-                pixels[y * stride + x] = Over (pixels[y * stride + x], Premultiply (color, (f32) value / 255.0f));
+                pixels[y * stride + x] = Over (pixels[y * stride + x], ScalePremultiplied (solid, (u32) value + ((u32) value >> 7)));
             }
         }
     }

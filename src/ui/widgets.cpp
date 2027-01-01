@@ -118,7 +118,8 @@ Ui::BeginFrame (Canvas * target, Window * source, u64 time_ms)
                 mouse_released = true;
                 break;
             case EventType::Scroll:
-                scroll += event->scroll;
+                // Wayland reports about 10 units per wheel notch; a notch should move ~3 rows.
+                scroll += event->scroll * 3.0f;
                 break;
             case EventType::KeyDown:
                 keys.Push (rt::Move (*event));
@@ -661,7 +662,11 @@ Ui::Paragraph (f32 x, f32 y, f32 width, rt::StrView text, f32 size, Color color)
     f32         line_height;
     f32         cursor_y;
     rt::StrView line;
+    f32         line_width;
+    usize       next;
+    f32         pixel_size;
 
+    pixel_size  = (f32) (u32) (size * canvas->scale + 0.5f);
     line_height = regular->LineHeight (size) * 1.15f;
     cursor_y    = y;
     start       = 0;
@@ -670,10 +675,13 @@ Ui::Paragraph (f32 x, f32 y, f32 width, rt::StrView text, f32 size, Color color)
         end        = start;
         last_space = 0;
         i          = start;
+        line_width = 0;
         while (i < text.size && text.data[i] != '\n')
         {
-            i = NextBoundary (text, i);
-            if (MeasureText (regular, text.Sub (start, i - start), size, canvas->scale) > width && end > start)
+            next = i;
+            line_width += roundf (regular->Advance (regular->GlyphIndex (NextCodepoint (text, &next)), pixel_size)) / canvas->scale;
+            i = next;
+            if (line_width > width && end > start)
             {
                 break;
             }
@@ -760,7 +768,10 @@ Ui::Spinner (f32 cx, f32 cy, f32 radius)
 void
 Ui::Card (Rect rect)
 {
+    // The shadow only shows below the card, so only that strip is drawn.
+    canvas->PushClip (MakeRect (rect.x, rect.y + rect.h - 12, rect.w, 14));
     canvas->FillRoundedRect (MakeRect (rect.x, rect.y + 1, rect.w, rect.h), 10, WithAlpha (0xFF000000, 0.05f));
+    canvas->PopClip ();
     canvas->FillRoundedRect (rect, 10, theme.surface);
     canvas->StrokeRoundedRect (rect, 10, 1, theme.border);
 }

@@ -1407,14 +1407,23 @@ App::DrawAll ()
 void
 App::Frame ()
 {
+    u64 started;
+    u64 elapsed;
+
     if (!window.BeginFrame (&canvas))
     {
         return;
     }
-    ui.BeginFrame (&canvas, &window, rt::MonotonicMs ());
+    started = rt::MonotonicMs ();
+    ui.BeginFrame (&canvas, &window, started);
     DrawAll ();
     ui.EndFrame ();
     window.EndFrame ();
+    elapsed = rt::MonotonicMs () - started;
+    if (elapsed > 12)
+    {
+        rt::LogDebug ("slow frame: %llu ms (%dx%d at scale %.2f)", (unsigned long long) elapsed, canvas.width, canvas.height, (f64) canvas.scale);
+    }
 }
 
 rt::Status
