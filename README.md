@@ -90,20 +90,6 @@ each commit (`git config core.hooksPath tools/hooks`).
 - Against real hardware: device info, app listing and the AFC upload + install flow were run on
   an iPhone.
 
-## Code rules
-
-Enforced by `check` and the hooks (see `tools/lint` for the clang-tidy plugin):
-
-| Rule | Enforced by |
-|---|---|
-| `_clang-format` formatting; every scope's `{` on its own line | `tools/check_format.sh` |
-| Variables only at the top of a function | `iloader-decls-at-top` |
-| No `auto`, no lambdas, no `goto`, no variables declared by macros | `iloader-no-auto`, `iloader-no-lambda`, `iloader-no-goto`, `iloader-no-macro-decls` |
-| Functions/types/constants `CamelCase`; variables/members `lower_snake`; macros `UPPER_SNAKE` | `readability-identifier-naming` |
-| No C++ standard library; binaries depend on libc (and libm) only | `tools/check_includes.sh`, `tools/check_deps.sh`, `-nostdlib++ -fno-exceptions -fno-rtti` |
-| No global constructors/destructors; warnings are errors | compiler flags |
-| No `Co-Authored-By` in commit messages | `tools/hooks/commit-msg`, `tools/check_commits.sh` |
-
 ## Notes
 
 - mbedTLS is patched (`third_party/patches`) to accept the empty issuer names in
