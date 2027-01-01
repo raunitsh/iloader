@@ -49,8 +49,7 @@ DevPortal::Call (rt::StrView action, fmt::Plist parameters)
     request.headers.Set ("User-Agent", "Xcode");
     request.headers.Set ("Accept", "text/x-xml-plist");
     request.headers.Set ("Accept-Language", "en-us");
-    request.headers.Set ("X-Apple-App-Info", "com.apple.gs.xcode.auth");
-    request.headers.Set ("X-Xcode-Version", "11.2 (11B41)");
+    AddClientAppHeaders (&request.headers);
     request.headers.Set ("X-Apple-I-Identity-Id", adsid.View ());
     request.headers.Set ("X-Apple-GS-Token", token.View ());
     anisette_data.value.AddHeaders (&request.headers, true);

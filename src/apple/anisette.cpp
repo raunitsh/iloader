@@ -55,13 +55,22 @@ RandomUuid ()
 }
 
 void
+AddClientAppHeaders (net::HttpHeaders * headers)
+{
+    headers->Set ("X-Apple-Client-App-Name", ClientAppName);
+    headers->Set ("X-Apple-I-Client-Bundle-Id", ClientBundleId);
+    headers->Set ("X-Apple-App-Info", ClientAppInfo);
+    headers->Set ("X-Xcode-Version", XcodeVersion);
+}
+
+void
 AnisetteData::AddHeaders (net::HttpHeaders * headers, bool with_client_info) const
 {
     headers->Set ("X-Apple-I-MD", one_time_token.View ());
     headers->Set ("X-Apple-I-MD-M", machine_id.View ());
     headers->Set ("X-Apple-I-MD-RINFO", routing_info.View ());
     headers->Set ("X-Apple-I-MD-LU", local_user_id.View ());
-    headers->Set ("X-Apple-I-SRL-NO", "0");
+    headers->Set ("X-Apple-I-SRL-NO", MachineSerial);
     headers->Set ("X-Mme-Device-Id", device_id.View ());
     headers->Set ("X-Apple-I-Client-Time", client_time.View ());
     headers->Set ("X-Apple-I-TimeZone", "UTC");
@@ -90,9 +99,9 @@ AnisetteData::Cpd () const
     cpd.Set ("X-Apple-I-MD", fmt::Plist::MakeString (one_time_token.View ()));
     cpd.Set ("X-Apple-I-MD-LU", fmt::Plist::MakeString (local_user_id.View ()));
     cpd.Set ("X-Apple-I-MD-M", fmt::Plist::MakeString (machine_id.View ()));
-    cpd.Set ("X-Apple-I-MD-RINFO", fmt::Plist::MakeString (routing_info.View ()));
     cpd.Set ("X-Mme-Device-Id", fmt::Plist::MakeString (device_id.View ()));
-    cpd.Set ("X-Apple-I-SRL-NO", fmt::Plist::MakeString ("0"));
+    cpd.Set ("X-Apple-I-SRL-NO", fmt::Plist::MakeString (MachineSerial));
+    cpd.Set ("capp", fmt::Plist::MakeString (ClientAppName));
     return cpd;
 }
 
@@ -126,7 +135,9 @@ AnisetteProvider::Load (rt::StrView path)
     rt::Result<fmt::Plist> state;
     const rt::Bytes *      value;
     rt::Status             status;
+    i64                    version;
 
+    version    = 1;
     state_path = rt::String::From (path);
     file       = rt::ReadFile (path);
     if (!file.Failed ())
@@ -134,16 +145,21 @@ AnisetteProvider::Load (rt::StrView path)
         state = fmt::ParsePlist (file.value.Data (), file.value.Size ());
         if (!state.Failed ())
         {
-            server = rt::String::From (state.value.GetString ("server"));
-            value  = state.value.GetData ("identifier");
+            server  = rt::String::From (state.value.GetString ("server"));
+            version = state.value.GetInteger ("version", 1);
+            value   = state.value.GetData ("identifier");
             if (value != nullptr && value->Size () == 16)
             {
                 identifier = rt::BytesClone (*value);
             }
             value = state.value.GetData ("adi_pb");
-            if (value != nullptr)
+            if (value != nullptr && version >= AnisetteStateVersion)
             {
                 adi_pb = rt::BytesClone (*value);
+            }
+            else if (value != nullptr)
+            {
+                rt::LogInfo ("anisette: the saved machine identity predates Apple's 2026-12-25 change; provisioning a new one");
             }
         }
     }
@@ -175,6 +191,7 @@ AnisetteProvider::Save () const
     state.Set ("server", fmt::Plist::MakeString (server.View ()));
     state.Set ("identifier", fmt::Plist::MakeData (identifier.Data (), identifier.Size ()));
     state.Set ("adi_pb", fmt::Plist::MakeData (adi_pb.Data (), adi_pb.Size ()));
+    state.Set ("version", fmt::Plist::MakeInteger (AnisetteStateVersion));
     xml    = fmt::WritePlistXml (state);
     status = rt::MakeDirs (rt::DirName (state_path.View ()), 0700);
     if (status.Failed ())
@@ -235,6 +252,9 @@ AppleProvisioningRequest (const AnisetteProvider & provider, rt::StrView method,
     request.headers.Set ("X-Apple-I-Client-Time", now.View ());
     request.headers.Set ("X-Apple-I-TimeZone", "UTC");
     request.headers.Set ("X-Apple-Locale", "en_US");
+    request.headers.Set ("X-Apple-I-SRL-NO", MachineSerial);
+    request.headers.Set ("Accept", "text/x-xml-plist");
+    AddClientAppHeaders (&request.headers);
     return request;
 }
 

@@ -18,8 +18,6 @@ static const char * const ValidateUrl      = "https://gsa.apple.com/grandslam/Gs
 static const char * const PhoneUrl         = "https://gsa.apple.com/auth/verify/phone/";
 static const char * const PhoneCodeUrl     = "https://gsa.apple.com/auth/verify/phone/securitycode";
 static const char * const GsaUserAgent     = "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0";
-static const char * const XcodeVersion     = "11.2 (11B41)";
-static const char * const XcodeAppInfo     = "com.apple.gs.xcode.auth";
 static const i32          MaxLoginRounds   = 3;
 
 static rt::Error
@@ -84,6 +82,7 @@ GsaRequest (const AnisetteData & anisette, fmt::Plist parameters)
     request.headers.Set ("Accept", "*/*");
     request.headers.Set ("User-Agent", GsaUserAgent);
     request.headers.Set ("X-MMe-Client-Info", anisette.client_info.View ());
+    AddClientAppHeaders (&request.headers);
     rt::LogDebug ("GrandSlam request: client info %s, machine id %zu chars, device id %zu chars", anisette.client_info.Empty () ? "MISSING" : anisette.client_info.CStr (), anisette.machine_id.Size (), anisette.device_id.Size ());
     response = net::HttpSend (request);
     if (response.Failed ())
@@ -169,8 +168,7 @@ VerificationRequest (const AnisetteData & anisette, rt::StrView method, rt::StrV
     request.headers.Set ("User-Agent", "Xcode");
     request.headers.Set ("Accept-Language", "en-us");
     request.headers.Set ("X-Apple-Identity-Token", identity);
-    request.headers.Set ("X-Apple-App-Info", XcodeAppInfo);
-    request.headers.Set ("X-Xcode-Version", XcodeVersion);
+    AddClientAppHeaders (&request.headers);
     anisette.AddHeaders (&request.headers, true);
     return request;
 }

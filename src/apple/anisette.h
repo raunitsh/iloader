@@ -7,6 +7,20 @@
 namespace apple
 {
 
+// Since 2026-12-25 Apple's sign-in service rejects requests (GrandSlam -20970) that don't name
+// the calling app, and sign-ins from machine identities provisioned without the same identity
+// (-29004 "environment mismatch"). iLoader presents itself as Xcode everywhere.
+static const char * const ClientAppName  = "Xcode";
+static const char * const ClientBundleId = "com.apple.dt.Xcode";
+static const char * const ClientAppInfo  = "com.apple.gs.xcode.auth";
+static const char * const XcodeVersion   = "27.0 (27A5218g)";
+static const char * const MachineSerial  = "C02000000000";
+// Bumped when provisioning changes in a way that makes older saved identities unusable.
+static const i64 AnisetteStateVersion = 2;
+
+// Adds the app-identity headers (client app name, bundle id, app info, Xcode version).
+void AddClientAppHeaders (net::HttpHeaders * headers);
+
 // Default anisette-v3 servers, tried in order.
 extern const char * const DefaultAnisetteServers[];
 extern const usize        DefaultAnisetteServerCount;
