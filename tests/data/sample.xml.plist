@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Big</key>
+	<integer>1099511627781</integer>
+	<key>Blob</key>
+	<data>
+	AAECAwQFBgcICQoLDA0ODxAREhM=
+	</data>
+	<key>Count</key>
+	<integer>42</integer>
+	<key>Disabled</key>
+	<false/>
+	<key>Empty</key>
+	<dict/>
+	<key>Enabled</key>
+	<true/>
+	<key>List</key>
+	<array>
+		<string>a</string>
+		<integer>1</integer>
+		<dict>
+			<key>Inner</key>
+			<string>x &lt; y &amp; z</string>
+		</dict>
+	</array>
+	<key>Name</key>
+	<string>iLoader</string>
+	<key>Negative</key>
+	<integer>-7</integer>
+	<key>Ratio</key>
+	<real>0.25</real>
+	<key>Unicode</key>
+	<string>café ☃ 😀</string>
+	<key>When</key>
+	<date>2025-01-31T12:00:00Z</date>
+</dict>
+</plist>

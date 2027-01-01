@@ -6,6 +6,8 @@
 #include "rt/util.h"
 
 #include <new>
+#include <string.h>
+#include <type_traits>
 
 namespace rt
 {
@@ -36,11 +38,13 @@ struct Vec
     T *       Begin ();
     T *       End ();
     T &       Last ();
+    const T & Last () const;
 
     void Reserve (usize wanted);
     void Resize (usize count);
     void Push (const T & value);
     void Push (T && value);
+    void Append (const T * items, usize count);        // Copies count items; items must not point into this Vec.
     void Pop ();
     void RemoveAt (usize index);
     void Clear ();
@@ -159,6 +163,14 @@ Vec<T>::Last ()
 }
 
 template <typename T>
+const T &
+Vec<T>::Last () const
+{
+    RT_ASSERT (size > 0);
+    return data[size - 1];
+}
+
+template <typename T>
 void
 Vec<T>::Reserve (usize wanted)
 {
@@ -210,6 +222,35 @@ void
 Vec<T>::Push (T && value)
 {
     PushValue (Move (value));
+}
+
+template <typename T>
+void
+Vec<T>::Append (const T * items, usize count)
+{
+    usize i;
+
+    if (count == 0)
+    {
+        return;
+    }
+    RT_ASSERT (items + count <= data || items >= data + capacity);
+    if (size + count > capacity)
+    {
+        Reserve (Max (size + count, NextCapacity ()));
+    }
+    if constexpr (std::is_trivially_copyable_v<T>)
+    {
+        memcpy ((void *) (data + size), (const void *) items, count * sizeof (T));
+    }
+    else
+    {
+        for (i = 0; i < count; i++)
+        {
+            new (&data[size + i]) T (items[i]);
+        }
+    }
+    size += count;
 }
 
 template <typename T>

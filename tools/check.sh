@@ -23,7 +23,7 @@ step format "$root/tools/check_format.sh"
 step includes "$root/tools/check_includes.sh"
 step lint-selftest python3 -I "$root/tools/lint/tests/selftest.py" "$build"
 step tidy "$root/tools/check_tidy.sh" "$build"
-step deps "$root/tools/check_deps.sh" "$build/iloader" "$build/iloader-tests"
+step deps "$root/tools/check_deps.sh" "$build/iloader" "$build/iloader-cli" "$build/iloader-tests"
 step tests "$build/iloader-tests"
 step commits "$root/tools/check_commits.sh"
 

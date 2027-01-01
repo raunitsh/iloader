@@ -20,6 +20,25 @@ set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
 set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
 set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
 set(DISABLE_PACKAGE_CONFIG_AND_INSTALL ON CACHE BOOL "" FORCE)
+# Local patches to the submodule (applied once; reapplying is detected and skipped):
+#   mbedtls-empty-issuer: accept certificates with an empty issuer Name, as libimobiledevice
+#   writes into lockdown pair records (mbedTLS already accepts an empty subject).
+foreach(patch mbedtls-empty-issuer)
+    set(patch_file ${PROJECT_SOURCE_DIR}/third_party/patches/${patch}.patch)
+    execute_process(
+        COMMAND git apply --reverse --check ${patch_file}
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/mbedtls
+        RESULT_VARIABLE already_applied OUTPUT_QUIET ERROR_QUIET)
+    if(NOT already_applied EQUAL 0)
+        execute_process(
+            COMMAND git apply ${patch_file}
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/mbedtls
+            RESULT_VARIABLE apply_result)
+        if(NOT apply_result EQUAL 0)
+            message(FATAL_ERROR "failed to apply ${patch_file}")
+        endif()
+    endif()
+endforeach()
 add_subdirectory(third_party/mbedtls EXCLUDE_FROM_ALL SYSTEM)
 
 # --- Project rules applied to every target we ship (Tier A: no C++ runtime, libc only)
@@ -38,34 +57,60 @@ endfunction()
 
 add_library(rt STATIC
     src/rt/abi.cpp
+    src/rt/encoding.cpp
+    src/rt/file.cpp
     src/rt/log.cpp
     src/rt/loop.cpp
     src/rt/mem.cpp
     src/rt/panic.cpp
     src/rt/result.cpp
-    src/rt/str.cpp)
+    src/rt/str.cpp
+    src/rt/time.cpp)
 iloader_apply_rules(rt)
+
+# Everything except the front ends: formats, networking, device protocols, Apple services, signing.
+add_library(core STATIC
+    src/device/afc.cpp
+    src/device/installer.cpp
+    src/device/lockdown.cpp
+    src/device/usbmux.cpp
+    src/fmt/plist.cpp
+    src/fmt/plist_binary.cpp
+    src/fmt/plist_xml.cpp
+    src/net/socket.cpp
+    src/net/tls.cpp)
+iloader_apply_rules(core)
+target_link_libraries(core PUBLIC rt mbedtls mbedx509 mbedcrypto)
 
 add_executable(iloader src/main.cpp)
 iloader_apply_rules(iloader)
 target_compile_definitions(iloader PRIVATE ILOADER_VERSION="${PROJECT_VERSION}")
-target_link_libraries(iloader PRIVATE rt mbedcrypto)
+target_link_libraries(iloader PRIVATE core)
+
+add_executable(iloader-cli src/cli/main.cpp)
+iloader_apply_rules(iloader-cli)
+target_compile_definitions(iloader-cli PRIVATE ILOADER_VERSION="${PROJECT_VERSION}")
+target_link_libraries(iloader-cli PRIVATE core)
 
 add_executable(iloader-tests
     tests/test_main.cpp
+    tests/fmt_plist_test.cpp
+    tests/rt_encoding_test.cpp
+    tests/rt_file_test.cpp
     tests/rt_loop_test.cpp
     tests/rt_result_test.cpp
     tests/rt_sort_test.cpp
     tests/rt_str_test.cpp
     tests/rt_vec_test.cpp)
 iloader_apply_rules(iloader-tests)
-target_link_libraries(iloader-tests PRIVATE rt)
+target_compile_definitions(iloader-tests PRIVATE ILOADER_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(iloader-tests PRIVATE core)
 
 if(ILOADER_LINT)
     add_subdirectory(tools/lint)
-    set(ILOADER_CHECK_DEPENDS iloader iloader-tests iloader-tidy)
+    set(ILOADER_CHECK_DEPENDS iloader iloader-cli iloader-tests iloader-tidy)
 else()
-    set(ILOADER_CHECK_DEPENDS iloader iloader-tests)
+    set(ILOADER_CHECK_DEPENDS iloader iloader-cli iloader-tests)
 endif()
 
 add_custom_target(check

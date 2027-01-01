@@ -27,6 +27,16 @@ static const TestCase AllTests[] = {
     {"loop.pipe_readable", TestLoopPipeReadable},
     {"loop.one_shot_timer", TestLoopOneShotTimer},
     {"loop.repeating_timer_cancel", TestLoopRepeatingTimerCancel},
+    {"fmt.plist_binary_fixture", TestPlistParseBinaryFixture},
+    {"fmt.plist_xml_fixture", TestPlistParseXmlFixture},
+    {"fmt.plist_round_trip", TestPlistRoundTrip},
+    {"fmt.plist_editing", TestPlistEditing},
+    {"fmt.plist_rejects_malformed", TestPlistRejectsMalformed},
+    {"rt.base64", TestBase64},
+    {"rt.hex", TestHex},
+    {"rt.iso8601", TestIso8601},
+    {"rt.file_round_trip", TestFileRoundTrip},
+    {"rt.path_helpers", TestPathHelpers},
 };
 
 static i32 failed_checks;
