@@ -84,6 +84,7 @@ GsaRequest (const AnisetteData & anisette, fmt::Plist parameters)
     request.headers.Set ("Accept", "*/*");
     request.headers.Set ("User-Agent", GsaUserAgent);
     request.headers.Set ("X-MMe-Client-Info", anisette.client_info.View ());
+    rt::LogDebug ("GrandSlam request: client info %s, machine id %zu chars, device id %zu chars", anisette.client_info.Empty () ? "MISSING" : anisette.client_info.CStr (), anisette.machine_id.Size (), anisette.device_id.Size ());
     response = net::HttpSend (request);
     if (response.Failed ())
     {

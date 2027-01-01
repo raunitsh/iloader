@@ -408,6 +408,35 @@ AnisetteProvider::Provision ()
     }
 }
 
+// JSON field lookup ignoring case: servers spell these headers differently (X-MMe-Client-Info).
+static rt::StrView
+FieldIgnoringCase (const fmt::Plist & dict, rt::StrView name)
+{
+    usize       i;
+    usize       k;
+    rt::StrView key;
+    bool        same;
+
+    for (i = 0; i < dict.keys.Size (); i++)
+    {
+        key = dict.keys[i].View ();
+        if (key.size != name.size || !dict.items[i].Is (fmt::PlistType::String))
+        {
+            continue;
+        }
+        same = true;
+        for (k = 0; k < key.size && same; k++)
+        {
+            same = (key.data[k] | 32) == (name.data[k] | 32);
+        }
+        if (same)
+        {
+            return dict.items[i].text.View ();
+        }
+    }
+    return rt::StrView ();
+}
+
 static rt::Result<AnisetteData>
 FetchSharedFrom (rt::StrView server, const AnisetteProvider & provider)
 {
@@ -424,16 +453,18 @@ FetchSharedFrom (rt::StrView server, const AnisetteProvider & provider)
         return rt::Result<AnisetteData>::Fail (response.error);
     }
     reply = fmt::ParseJson (rt::BytesView (response.value.body));
-    if (reply.Failed () || reply.value.GetString ("X-Apple-I-MD").Empty ())
+    if (reply.Failed () || FieldIgnoringCase (reply.value, "X-Apple-I-MD").Empty ())
     {
         return rt::Result<AnisetteData>::Fail (AnisetteError ("anisette server has no shared identity available"));
     }
-    data.one_time_token = rt::String::From (reply.value.GetString ("X-Apple-I-MD"));
-    data.machine_id     = rt::String::From (reply.value.GetString ("X-Apple-I-MD-M"));
-    data.routing_info   = rt::String::From (reply.value.GetString ("X-Apple-I-MD-RINFO"));
-    data.local_user_id  = rt::String::From (reply.value.GetString ("X-Apple-I-MD-LU"));
-    data.device_id      = rt::String::From (reply.value.GetString ("X-Mme-Device-Id"));
-    data.client_info    = rt::String::From (reply.value.GetString ("X-Mme-Client-Info"));
+    // The identity only works together with the client info and device id it was provisioned
+    // with, so all of them come from the server.
+    data.one_time_token = rt::String::From (FieldIgnoringCase (reply.value, "X-Apple-I-MD"));
+    data.machine_id     = rt::String::From (FieldIgnoringCase (reply.value, "X-Apple-I-MD-M"));
+    data.routing_info   = rt::String::From (FieldIgnoringCase (reply.value, "X-Apple-I-MD-RINFO"));
+    data.local_user_id  = rt::String::From (FieldIgnoringCase (reply.value, "X-Apple-I-MD-LU"));
+    data.device_id      = rt::String::From (FieldIgnoringCase (reply.value, "X-Mme-Device-Id"));
+    data.client_info    = rt::String::From (FieldIgnoringCase (reply.value, "X-MMe-Client-Info"));
     data.user_agent     = provider.user_agent.Clone ();
     data.client_time    = rt::FormatIso8601 (rt::UnixSeconds ());
     if (data.client_info.Empty ())
@@ -536,7 +567,9 @@ AnisetteProvider::Fetch ()
     rt::Result<fmt::Plist>        reply;
     AnisetteData                  data;
     i32                           attempt;
+    i32                           busy_retries;
 
+    busy_retries = 0;
     if (client_info.Empty ())
     {
         status = FetchClientInfo ();
@@ -576,6 +609,19 @@ AnisetteProvider::Fetch ()
         if (reply.Failed ())
         {
             return rt::Result<AnisetteData>::Fail (AnisetteError ("anisette server: malformed get_headers reply"));
+        }
+        if (reply.value.GetString ("result").Equals ("Busy") || reply.value.GetString ("message").Equals ("server busy"))
+        {
+            // Overloaded, not a verdict on the provisioning: keep it and ask again shortly.
+            busy_retries++;
+            rt::LogDebug ("anisette: server busy, asking for headers again (%d)", busy_retries);
+            if (busy_retries > 12)
+            {
+                return rt::Result<AnisetteData>::Fail (AnisetteError ("the anisette server stayed busy; try again in a few minutes"));
+            }
+            usleep (2500000);
+            attempt--;
+            continue;
         }
         if (!reply.value.GetString ("result").Equals ("Headers"))
         {
