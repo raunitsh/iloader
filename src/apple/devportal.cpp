@@ -65,7 +65,7 @@ DevPortal::Call (rt::StrView action, fmt::Plist parameters)
     reply = fmt::ParsePlist (response.value.body.Data (), response.value.body.Size ());
     if (reply.Failed ())
     {
-        rt::LogDebug ("developer services %.*s: HTTP %d, unreadable body", (int) action.size, action.data, response.value.status);
+        rt::LogWarn ("developer services %.*s: HTTP %d, unreadable body (Content-Type %.*s, %zu bytes): %.*s", (int) action.size, action.data, response.value.status, (int) response.value.headers.Get ("Content-Type").size, response.value.headers.Get ("Content-Type").data, response.value.body.Size (), (int) (response.value.body.Size () < 400 ? response.value.body.Size () : 400), (const char *) response.value.body.Data ());
         return rt::Result<fmt::Plist>::Fail (PortalError ("unexpected reply from Apple's developer services"));
     }
     code = reply.value.GetInteger ("resultCode", -1);

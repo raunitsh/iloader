@@ -15,6 +15,9 @@ typedef void (*StageProgress) (void * ctx, rt::StrView stage, i32 percent);
 // Signs in and picks the team (a free team if there are several). Saves the account.
 rt::Result<Account> SignIn (rt::StrView apple_id, rt::StrView password, apple::AnisetteProvider * anisette, apple::CodePrompt prompt, void * ctx);
 
+// Looks up the account's developer teams (preferring a free one) and saves the choice.
+rt::Status ChooseTeam (Account * account, apple::AnisetteProvider * anisette);
+
 enum class RevokePolicy
 {
     Never,          // Fail if Apple refuses a new certificate.

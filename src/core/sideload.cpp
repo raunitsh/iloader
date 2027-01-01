@@ -62,14 +62,10 @@ TeamBundleId (rt::StrView original, rt::StrView team)
 rt::Result<Account>
 SignIn (rt::StrView apple_id, rt::StrView password, apple::AnisetteProvider * anisette, apple::CodePrompt prompt, void * ctx)
 {
-    rt::Result<apple::GsaSession>    session;
-    rt::Result<apple::AppToken>      token;
-    apple::DevPortal                 portal;
-    rt::Result<rt::Vec<apple::Team>> teams;
-    Account                          account;
-    usize                            i;
-    usize                            chosen;
-    rt::Status                       status;
+    rt::Result<apple::GsaSession> session;
+    rt::Result<apple::AppToken>   token;
+    Account                       account;
+    rt::Status                    status;
 
     session = apple::GsaLogin (apple_id, password, anisette, prompt, ctx);
     if (session.Failed ())
@@ -81,17 +77,44 @@ SignIn (rt::StrView apple_id, rt::StrView password, apple::AnisetteProvider * an
     {
         return rt::Result<Account>::Fail (token.error);
     }
-    portal.adsid    = session.value.adsid.Clone ();
-    portal.token    = token.value.token.Clone ();
+    // Saved before anything else can fail, so a later step can be retried without signing in
+    // (and entering a verification code) again.
+    account.apple_id     = rt::String::From (apple_id);
+    account.adsid        = session.value.adsid.Clone ();
+    account.token        = token.value.token.Clone ();
+    account.token_expiry = token.value.expiry;
+    status               = SaveAccount (account);
+    if (status.Failed ())
+    {
+        return rt::Result<Account>::Fail (status.error);
+    }
+    status = ChooseTeam (&account, anisette);
+    if (status.Failed ())
+    {
+        return rt::Result<Account>::Fail (status.error);
+    }
+    return rt::Result<Account>::Ok (rt::Move (account));
+}
+
+rt::Status
+ChooseTeam (Account * account, apple::AnisetteProvider * anisette)
+{
+    apple::DevPortal                 portal;
+    rt::Result<rt::Vec<apple::Team>> teams;
+    usize                            i;
+    usize                            chosen;
+
+    portal.adsid    = account->adsid.Clone ();
+    portal.token    = account->token.Clone ();
     portal.anisette = anisette;
     teams           = portal.ListTeams ();
     if (teams.Failed ())
     {
-        return rt::Result<Account>::Fail (teams.error);
+        return rt::Status::Fail (teams.error);
     }
     if (teams.value.Empty ())
     {
-        return rt::Result<Account>::Fail (SideloadError ("this Apple ID has no developer team; sign in to Xcode or developer.apple.com once to accept the terms"));
+        return rt::Status::Fail (SideloadError ("this Apple ID has no developer team; sign in to Xcode or developer.apple.com once to accept the terms"));
     }
     chosen = 0;
     for (i = 0; i < teams.value.Size (); i++)
@@ -102,18 +125,9 @@ SignIn (rt::StrView apple_id, rt::StrView password, apple::AnisetteProvider * an
             break;
         }
     }
-    account.apple_id     = rt::String::From (apple_id);
-    account.adsid        = session.value.adsid.Clone ();
-    account.token        = token.value.token.Clone ();
-    account.token_expiry = token.value.expiry;
-    account.team_id      = teams.value[chosen].id.Clone ();
-    account.team_name    = teams.value[chosen].name.Clone ();
-    status               = SaveAccount (account);
-    if (status.Failed ())
-    {
-        return rt::Result<Account>::Fail (status.error);
-    }
-    return rt::Result<Account>::Ok (rt::Move (account));
+    account->team_id   = teams.value[chosen].id.Clone ();
+    account->team_name = teams.value[chosen].name.Clone ();
+    return SaveAccount (*account);
 }
 
 // --- Certificates

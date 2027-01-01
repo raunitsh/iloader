@@ -50,6 +50,7 @@ PrintUsage ()
            "  login [APPLE_ID]     sign in with an Apple ID (asks for password and 2FA code)\n"
            "  logout               forget the saved session\n"
            "  account              show the signed-in account\n"
+           "  teams                look up the developer team again with the saved session\n"
            "  sideload FILE.ipa    sign with your Apple ID and install [--revoke-any]\n"
            "  list                 apps installed by iloader and when they expire\n"
            "  refresh [--all]      re-sign apps expiring within 2 days (or all) on the device\n"
@@ -582,6 +583,32 @@ CommandAccount ()
     return 0;
 }
 
+static int
+CommandTeams ()
+{
+    rt::Result<core::Account> account;
+    apple::AnisetteProvider   anisette;
+    rt::Status                status;
+
+    account = core::LoadAccount ();
+    if (account.Failed () || account.value.token.Empty ())
+    {
+        fprintf (stderr, "error: not signed in; run: iloader-cli login\n");
+        return 1;
+    }
+    status = LoadAnisette (&anisette);
+    if (!status.Failed ())
+    {
+        status = core::ChooseTeam (&account.value, &anisette);
+    }
+    if (status.Failed ())
+    {
+        return Fail (status.error);
+    }
+    printf ("team %s (%s)\n", account.value.team_name.CStr (), account.value.team_id.CStr ());
+    return 0;
+}
+
 static void
 PrintStage (void * ctx, rt::StrView stage, i32 percent)
 {
@@ -782,6 +809,10 @@ main (int argc, char ** argv)
     if (args.command.Equals ("account"))
     {
         return CommandAccount ();
+    }
+    if (args.command.Equals ("teams"))
+    {
+        return CommandTeams ();
     }
     if (args.command.Equals ("sideload"))
     {
