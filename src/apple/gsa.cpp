@@ -316,7 +316,7 @@ SrpLogin (rt::StrView apple_id, rt::StrView password, const AnisetteData & anise
         if (reply_status->GetInteger ("ec", 0) == -20970)
         {
             StatusError (*reply_status);
-            return rt::Status::Fail (AuthError ("Apple doesn't recognise this Apple ID; check the spelling (it is usually your email address)"));
+            return rt::Status::Fail (AuthError ("Apple doesn't recognise this Apple ID; check it (phone numbers need the country code, e.g. +91)"));
         }
         return rt::Status::Fail (StatusError (*reply_status));
     }
@@ -407,18 +407,71 @@ TrimSpaces (rt::StrView text)
     return text;
 }
 
-// "r…@gmail.com": enough to spot typing mistakes in logs without recording the address.
+// "r…@gmail.com": enough to spot typing mistakes in logs without recording the address. Phone
+// numbers are described by their shape only.
 static rt::String
 MaskedAppleId (rt::StrView apple_id)
 {
     isize at;
+    usize digits;
+    usize other;
+    usize i;
 
     at = apple_id.FindChar ('@');
-    if (at <= 0)
+    if (at > 0)
     {
-        return rt::String::Format ("(%zu characters, no @)", apple_id.size);
+        return rt::String::Format ("%c…%.*s (%zu characters)", apple_id.data[0], (int) (apple_id.size - (usize) at), apple_id.data + at, apple_id.size);
     }
-    return rt::String::Format ("%c…%.*s (%zu characters)", apple_id.data[0], (int) (apple_id.size - (usize) at), apple_id.data + at, apple_id.size);
+    digits = 0;
+    other  = 0;
+    for (i = 0; i < apple_id.size; i++)
+    {
+        if (apple_id.data[i] >= '0' && apple_id.data[i] <= '9')
+        {
+            digits++;
+        }
+        else if (!(i == 0 && apple_id.data[i] == '+'))
+        {
+            other++;
+        }
+    }
+    return rt::String::Format ("a phone number: %s%zu digits, %zu other characters", apple_id.StartsWith ("+") ? "+ then " : "no +, ", digits, other);
+}
+
+// Phone-number Apple IDs are sent in international form: "+91 98765-43210" -> "+919876543210".
+static rt::String
+NormalizeAppleId (rt::StrView apple_id)
+{
+    rt::String out;
+    usize      i;
+    char       c;
+    bool       phone;
+
+    phone = apple_id.FindChar ('@') < 0;
+    for (i = 0; phone && i < apple_id.size; i++)
+    {
+        c     = apple_id.data[i];
+        phone = (c >= '0' && c <= '9') || c == '+' || c == ' ' || c == '-' || c == '(' || c == ')' || c == '.';
+    }
+    if (!phone)
+    {
+        return rt::String::From (apple_id);
+    }
+    out.AppendChar ('+');
+    for (i = 0; i < apple_id.size; i++)
+    {
+        c = apple_id.data[i];
+        if (c >= '0' && c <= '9')
+        {
+            out.AppendChar (c);
+        }
+    }
+    // A leading "00" is the international call prefix, not part of the number.
+    if (out.View ().StartsWith ("+00"))
+    {
+        out = rt::String::Format ("+%s", out.CStr () + 3);
+    }
+    return out;
 }
 
 rt::Result<GsaSession>
@@ -433,9 +486,13 @@ GsaLogin (rt::StrView apple_id, rt::StrView password, AnisetteProvider * anisett
     const rt::Bytes *        value;
     i32                      round;
     rt::String               masked;
+    rt::String               normalized;
 
-    apple_id = TrimSpaces (apple_id);
-    masked   = MaskedAppleId (apple_id);
+    masked = MaskedAppleId (TrimSpaces (apple_id));
+    rt::LogDebug ("Apple ID as typed: %s", masked.CStr ());
+    normalized = NormalizeAppleId (TrimSpaces (apple_id));
+    apple_id   = normalized.View ();
+    masked     = MaskedAppleId (apple_id);
     rt::LogDebug ("signing in as %s", masked.CStr ());
     for (round = 0; round < MaxLoginRounds; round++)
     {
