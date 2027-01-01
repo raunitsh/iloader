@@ -1,0 +1,82 @@
+#include "test.h"
+#include "rt/str.h"
+
+#include <stdio.h>
+
+typedef void (*TestFunction) ();
+
+struct TestCase
+{
+    const char * name;
+    TestFunction run;
+};
+
+static const TestCase AllTests[] = {
+    {"vec.push_and_index", TestVecPushAndIndex},
+    {"vec.move_only_elements", TestVecMoveOnlyElements},
+    {"vec.resize_pop_remove", TestVecResizePopRemove},
+    {"vec.push_alias_during_grow", TestVecPushAliasDuringGrow},
+    {"str.view_basics", TestStrViewBasics},
+    {"str.view_sub", TestStrViewSub},
+    {"str.append_and_format", TestStringAppendAndFormat},
+    {"str.move_and_clone", TestStringMoveAndClone},
+    {"sort.small", TestSortSmall},
+    {"sort.large", TestSortLarge},
+    {"sort.by_key", TestSortByKey},
+    {"result.ok_and_fail", TestResultOkAndFail},
+    {"loop.pipe_readable", TestLoopPipeReadable},
+    {"loop.one_shot_timer", TestLoopOneShotTimer},
+    {"loop.repeating_timer_cancel", TestLoopRepeatingTimerCancel},
+};
+
+static i32 failed_checks;
+
+void
+TestCheck (bool passed, const char * expression, const char * file, i32 line)
+{
+    if (passed)
+    {
+        return;
+    }
+    failed_checks++;
+    fprintf (stderr, "    %s:%d: CHECK failed: %s\n", file, line, expression);
+}
+
+// Usage: iloader-tests [substring]  runs the tests whose name contains substring.
+int
+main (int argc, char ** argv)
+{
+    rt::StrView filter;
+    usize       i;
+    usize       ran;
+    i32         failed_tests;
+    i32         before;
+
+    ran          = 0;
+    failed_tests = 0;
+    if (argc > 1)
+    {
+        filter = rt::StrView (argv[1]);
+    }
+    for (i = 0; i < sizeof (AllTests) / sizeof (AllTests[0]); i++)
+    {
+        if (!filter.Empty () && rt::StrView (AllTests[i].name).Find (filter) < 0)
+        {
+            continue;
+        }
+        before = failed_checks;
+        AllTests[i].run ();
+        ran++;
+        if (failed_checks != before)
+        {
+            failed_tests++;
+            fprintf (stderr, "FAIL %s\n", AllTests[i].name);
+        }
+        else
+        {
+            fprintf (stderr, "ok   %s\n", AllTests[i].name);
+        }
+    }
+    fprintf (stderr, "%zu tests, %d failed\n", ran, failed_tests);
+    return failed_tests == 0 ? 0 : 1;
+}

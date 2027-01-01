@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Format, include and clang-tidy rule checks on staged C++ files.
+set -u
+
+root=$(git rev-parse --show-toplevel)
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR -- src tests tools/lint | grep -E '\.(cpp|h)$' | sed "s|^|$root/|")
+[ ${#staged[@]} -eq 0 ] && exit 0
+
+status=0
+"$root/tools/check_format.sh" "${staged[@]}" || status=1
+"$root/tools/check_includes.sh" || status=1
+
+# Tidy covers src and tests. A staged header can affect any .cpp, so then everything is checked.
+tidy=()
+for file in "${staged[@]}"; do
+    case $file in
+        "$root"/src/*.h | "$root"/tests/*.h)
+            tidy=()
+            all=1
+            break
+            ;;
+        "$root"/src/*.cpp | "$root"/tests/*.cpp) tidy+=("$file") ;;
+    esac
+done
+if [ -f "$root/build/compile_commands.json" ] && [ -f "$root/build/tools/lint/libiloader-tidy.so" ]; then
+    if [ "${all:-0}" = 1 ]; then
+        "$root/tools/check_tidy.sh" "$root/build" || status=1
+    elif [ ${#tidy[@]} -gt 0 ]; then
+        "$root/tools/check_tidy.sh" "$root/build" "${tidy[@]}" || status=1
+    fi
+else
+    echo "pre-commit: build/ not configured or lint plugin not built; skipping clang-tidy (cmake --preset dev && cmake --build build)"
+fi
+
+if [ $status -ne 0 ]; then
+    echo "pre-commit: rule checks failed, commit aborted."
+fi
+exit $status

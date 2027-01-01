@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Rejects commit messages with a Co-Authored-By trailer.
+if grep -qiE '^[[:space:]]*co-authored-by:' "$1"; then
+    echo "commit-msg: Co-Authored-By lines are not allowed in this repository."
+    exit 1
+fi
