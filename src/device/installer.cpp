@@ -32,6 +32,10 @@ InstallError (const fmt::Plist & reply)
     error       = reply.GetString ("Error");
     description = reply.GetString ("ErrorDescription");
     rt::LogError ("installation_proxy: %.*s: %.*s", (int) error.size, error.data, (int) description.size, description.data);
+    if (description.Find ("MaxNumberOfAppsReached") >= 0 || description.Find ("maximum number of installed apps") >= 0)
+    {
+        return rt::MakeError (rt::ErrorKind::Device, "this device already has 3 apps from free developer accounts (Apple's limit); delete one from the device and try again");
+    }
     if (error.Equals ("ApplicationVerificationFailed"))
     {
         return rt::MakeError (rt::ErrorKind::Device, "the device rejected the app's signature");
@@ -43,10 +47,6 @@ InstallError (const fmt::Plist & reply)
     if (error.Equals ("PackageInspectionFailed") || error.Equals ("PackageExtractionFailed"))
     {
         return rt::MakeError (rt::ErrorKind::Device, "the device could not read the app package");
-    }
-    if (description.Find ("MaxNumberOfAppsReached") >= 0 || description.Find ("maximum number of installed apps") >= 0)
-    {
-        return rt::MakeError (rt::ErrorKind::Device, "free accounts can have at most 3 sideloaded apps active; remove one first");
     }
     if (error.Equals ("APIInternalError") && description.Find ("developer mode") >= 0)
     {

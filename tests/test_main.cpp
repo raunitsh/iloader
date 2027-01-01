@@ -44,6 +44,7 @@ static const TestCase AllTests[] = {
     {"fmt.zip_reads_python_archive", TestZipReadsPythonArchive},
     {"sign.der_entitlements", TestDerEntitlements},
     {"sign.package", TestSignPackage},
+    {"sign.identity_apple_extension", TestIdentityWithAppleExtension},
     {"apple.srp_vectors", TestSrpVectors},
     {"apple.srp_rejects_bad_server", TestSrpRejectsBadServer},
     {"fmt.json", TestJson},

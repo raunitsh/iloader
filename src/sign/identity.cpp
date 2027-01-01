@@ -1,5 +1,6 @@
 #include "sign/identity.h"
 #include "net/tls.h"
+#include "rt/encoding.h"
 #include "rt/time.h"
 
 #include <mbedtls/oid.h>
@@ -37,17 +38,95 @@ NameAttribute (const mbedtls_x509_name * name, const char * oid_der, usize oid_s
     return rt::String ();
 }
 
+// Apple's certificates mark their own extensions (OID arc 1.2.840.113635.100, e.g. "Apple
+// development certificate") critical. mbedTLS rejects unknown critical extensions, so those
+// are accepted here; anything else unknown is still refused.
+static int
+AcceptAppleExtensions (void * ctx, mbedtls_x509_crt const * crt, mbedtls_x509_buf const * oid, int critical, const unsigned char * p, const unsigned char * end)
+{
+    static const u8 AppleArc[] = {0x2A, 0x86, 0x48, 0x86, 0xF7, 0x63, 0x64};
+
+    (void) ctx;
+    (void) crt;
+    (void) p;
+    (void) end;
+    if (oid->len >= sizeof (AppleArc) && memcmp (oid->p, AppleArc, sizeof (AppleArc)) == 0)
+    {
+        return 0;
+    }
+    return critical ? MBEDTLS_ERR_X509_INVALID_EXTENSIONS : 0;
+}
+
+static rt::Status
+ParseCertificateDer (mbedtls_x509_crt * chain, const u8 * der, usize size)
+{
+    int code;
+
+    code = mbedtls_x509_crt_parse_der_with_ext_cb (chain, der, size, 1, AcceptAppleExtensions, nullptr);
+    if (code != 0)
+    {
+        return rt::Status::Fail (net::TlsError ("parsing certificate", code));
+    }
+    return rt::Status::Ok ();
+}
+
+// Every "-----BEGIN CERTIFICATE-----" block in pem, in order.
+static rt::Status
+ParseCertificatesPem (mbedtls_x509_crt * chain, rt::StrView pem)
+{
+    static const char     Begin[] = "-----BEGIN CERTIFICATE-----";
+    static const char     End[]   = "-----END CERTIFICATE-----";
+    isize                 start;
+    isize                 finish;
+    rt::Result<rt::Bytes> der;
+    rt::Status            status;
+    usize                 count;
+
+    count = 0;
+    while (true)
+    {
+        start = pem.Find (Begin);
+        if (start < 0)
+        {
+            break;
+        }
+        pem    = pem.Sub ((usize) start + sizeof (Begin) - 1, pem.size);
+        finish = pem.Find (End);
+        if (finish < 0)
+        {
+            return rt::Status::Fail (rt::MakeError (rt::ErrorKind::Parse, "unterminated PEM certificate"));
+        }
+        der = rt::Base64Decode (pem.Sub (0, (usize) finish));
+        if (der.Failed ())
+        {
+            return rt::Status::Fail (der.error);
+        }
+        status = ParseCertificateDer (chain, der.value.Data (), der.value.Size ());
+        if (status.Failed ())
+        {
+            return status;
+        }
+        pem = pem.Sub ((usize) finish + sizeof (End) - 1, pem.size);
+        count++;
+    }
+    if (count == 0)
+    {
+        return rt::Status::Fail (rt::MakeError (rt::ErrorKind::Parse, "no certificate found"));
+    }
+    return rt::Status::Ok ();
+}
+
 rt::Status
 SigningIdentity::Load (rt::StrView cert_pem, rt::StrView key_pem)
 {
     rt::String pem;
     int        code;
+    rt::Status status;
 
-    pem  = rt::String::From (cert_pem);
-    code = mbedtls_x509_crt_parse (&chain, (const unsigned char *) pem.CStr (), pem.Size () + 1);
-    if (code != 0)
+    status = ParseCertificatesPem (&chain, cert_pem);
+    if (status.Failed ())
     {
-        return rt::Status::Fail (net::TlsError ("parsing signing certificate", code));
+        return status;
     }
     pem  = rt::String::From (key_pem);
     code = mbedtls_pk_parse_key (&key, (const unsigned char *) pem.CStr (), pem.Size () + 1, nullptr, 0, mbedtls_ctr_drbg_random, net::SharedRandom ());
@@ -68,24 +147,11 @@ SigningIdentity::Load (rt::StrView cert_pem, rt::StrView key_pem)
 rt::Status
 SigningIdentity::AddChainCertificate (const u8 * data, usize size)
 {
-    int       code;
-    rt::Bytes copy;
-
     if (size > 0 && data[0] == '-')
     {
-        copy = rt::BytesFrom (data, size);
-        copy.Push (0);
-        code = mbedtls_x509_crt_parse (&chain, copy.Data (), copy.Size ());
+        return ParseCertificatesPem (&chain, rt::StrView ((const char *) data, size));
     }
-    else
-    {
-        code = mbedtls_x509_crt_parse_der (&chain, data, size);
-    }
-    if (code != 0)
-    {
-        return rt::Status::Fail (net::TlsError ("parsing chain certificate", code));
-    }
-    return rt::Status::Ok ();
+    return ParseCertificateDer (&chain, data, size);
 }
 
 rt::Status

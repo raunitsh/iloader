@@ -195,3 +195,22 @@ TestSignPackage ()
     CHECK (executable != nullptr && sign::IsMachO (executable->data.Data (), executable->data.Size ()));
     CHECK (executable != nullptr && (executable->mode & 0111) != 0);
 }
+
+// Apple development certificates carry a critical Apple-specific extension
+// (1.2.840.113635.100.6.1.2) that stock mbedTLS refuses; the fixture has the same one.
+void
+TestIdentityWithAppleExtension ()
+{
+    rt::Result<rt::Bytes> cert;
+    rt::Result<rt::Bytes> key;
+    sign::SigningIdentity identity;
+    rt::Status            status;
+
+    CHECK (!net::CryptoInit ().Failed ());
+    cert = rt::ReadFile (ILOADER_TEST_DATA "/apple_ext_cert.pem");
+    key  = rt::ReadFile (ILOADER_TEST_DATA "/apple_ext_key.pem");
+    CHECK (!cert.Failed () && !key.Failed ());
+    status = identity.Load (rt::BytesView (cert.value), rt::BytesView (key.value));
+    CHECK (!status.Failed ());
+    CHECK (identity.team_id.View ().Equals ("APPLEEXT01"));
+}
