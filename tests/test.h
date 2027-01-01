@@ -40,3 +40,6 @@ void TestZipRoundTrip ();
 void TestZipReadsPythonArchive ();
 void TestDerEntitlements ();
 void TestSignPackage ();
+void TestSrpVectors ();
+void TestSrpRejectsBadServer ();
+void TestJson ();

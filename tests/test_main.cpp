@@ -44,6 +44,9 @@ static const TestCase AllTests[] = {
     {"fmt.zip_reads_python_archive", TestZipReadsPythonArchive},
     {"sign.der_entitlements", TestDerEntitlements},
     {"sign.package", TestSignPackage},
+    {"apple.srp_vectors", TestSrpVectors},
+    {"apple.srp_rejects_bad_server", TestSrpRejectsBadServer},
+    {"fmt.json", TestJson},
 };
 
 static i32 failed_checks;

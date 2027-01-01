@@ -69,7 +69,7 @@ TlsError (const char * what, int code)
 }
 
 TlsOptions::TlsOptions () :
-    hostname (), verify_peer (true), client_cert_pem (), client_key_pem (), tls12_only (false)
+    hostname (), verify_peer (true), client_cert_pem (), client_key_pem (), tls12_only (false), extra_ca_der (nullptr), extra_ca_size (0)
 {
 }
 
@@ -162,6 +162,14 @@ TlsStream::Start (Stream * over, const TlsOptions & options)
         if (code < 0)
         {
             return rt::Status::Fail (TlsError ("loading system CA bundle", code));
+        }
+        if (options.extra_ca_der != nullptr)
+        {
+            code = mbedtls_x509_crt_parse_der (&ca_chain, options.extra_ca_der, options.extra_ca_size);
+            if (code != 0)
+            {
+                return rt::Status::Fail (TlsError ("loading extra CA certificate", code));
+            }
         }
         mbedtls_ssl_conf_ca_chain (&config, &ca_chain, nullptr);
         mbedtls_ssl_conf_authmode (&config, MBEDTLS_SSL_VERIFY_REQUIRED);

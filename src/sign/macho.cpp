@@ -552,6 +552,82 @@ SignSlice (const u8 * data, usize size, const CodeSignOptions & options)
     return rt::Result<rt::Bytes>::Ok (rt::Move (file));
 }
 
+static fmt::Plist
+EntitlementsFromSlice (const u8 * data, usize size)
+{
+    SliceLayout            layout;
+    rt::Status             status;
+    const u8 *             blob;
+    u32                    count;
+    u32                    i;
+    u32                    type;
+    u32                    offset;
+    u32                    length;
+    rt::Result<fmt::Plist> parsed;
+
+    status = ParseSlice (data, size, &layout);
+    if (status.Failed () || !layout.has_signature || (u64) layout.signature_offset + layout.signature_size > size || layout.signature_size < 12)
+    {
+        return fmt::Plist::MakeDict ();
+    }
+    blob = data + layout.signature_offset;
+    if (rt::ReadU32Be (blob) != CsMagicEmbeddedSig)
+    {
+        return fmt::Plist::MakeDict ();
+    }
+    count = rt::ReadU32Be (blob + 8);
+    for (i = 0; i < count && 12 + (usize) (i + 1) * 8 <= layout.signature_size; i++)
+    {
+        type   = rt::ReadU32Be (blob + 12 + i * 8);
+        offset = rt::ReadU32Be (blob + 16 + i * 8);
+        if (type != SlotEntitlements || (u64) offset + 8 > layout.signature_size)
+        {
+            continue;
+        }
+        length = rt::ReadU32Be (blob + offset + 4);
+        if (rt::ReadU32Be (blob + offset) != CsMagicEntitlements || length < 8 || (u64) offset + length > layout.signature_size)
+        {
+            break;
+        }
+        parsed = fmt::ParsePlist (blob + offset + 8, length - 8);
+        if (!parsed.Failed () && parsed.value.Is (fmt::PlistType::Dict))
+        {
+            return rt::Move (parsed.value);
+        }
+        break;
+    }
+    return fmt::Plist::MakeDict ();
+}
+
+rt::Result<fmt::Plist>
+ReadEntitlements (const u8 * data, usize size)
+{
+    u32 count;
+    u32 i;
+    u64 offset;
+    u64 slice_size;
+
+    if (size >= 4 && rt::ReadU32Le (data) == MhMagic64)
+    {
+        return rt::Result<fmt::Plist>::Ok (EntitlementsFromSlice (data, size));
+    }
+    if (size < 8 || rt::ReadU32Be (data) != FatMagic)
+    {
+        return rt::Result<fmt::Plist>::Fail (MachError ("not a supported Mach-O"));
+    }
+    count = rt::ReadU32Be (data + 4);
+    for (i = 0; i < count && 8 + (usize) (i + 1) * 20 <= size; i++)
+    {
+        offset     = rt::ReadU32Be (data + 8 + i * 20 + 8);
+        slice_size = rt::ReadU32Be (data + 8 + i * 20 + 12);
+        if (offset + slice_size <= size && slice_size >= 4 && rt::ReadU32Le (data + offset) == MhMagic64)
+        {
+            return rt::Result<fmt::Plist>::Ok (EntitlementsFromSlice (data + offset, (usize) slice_size));
+        }
+    }
+    return rt::Result<fmt::Plist>::Ok (fmt::Plist::MakeDict ());
+}
+
 struct FatSlice
 {
     u32       cputype;

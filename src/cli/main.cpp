@@ -1,5 +1,9 @@
 // iloader-cli: command-line front end. The GUI and the systemd refresh timer share the same core.
 
+#include "apple/anisette.h"
+#include "core/sideload.h"
+#include "core/store.h"
+#include "rt/time.h"
 #include "device/installer.h"
 #include "device/lockdown.h"
 #include "device/usbmux.h"
@@ -12,6 +16,8 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <termios.h>
+#include <unistd.h>
 
 struct CliArgs
 {
@@ -25,6 +31,8 @@ struct CliArgs
     rt::StrView chain;
     rt::StrView profile;
     rt::StrView bundle_id;
+    bool        revoke_any;
+    bool        all;
 };
 
 static void
@@ -38,6 +46,13 @@ PrintUsage ()
            "  apps                 list user-installed apps\n"
            "  install FILE.ipa     install an already-signed .ipa\n"
            "  uninstall BUNDLE_ID  remove an app\n"
+           "  login [APPLE_ID]     sign in with an Apple ID (asks for password and 2FA code)\n"
+           "  logout               forget the saved session\n"
+           "  account              show the signed-in account\n"
+           "  sideload FILE.ipa    sign with your Apple ID and install [--revoke-any]\n"
+           "  list                 apps installed by iloader and when they expire\n"
+           "  refresh [--all]      re-sign apps expiring within 2 days (or all) on the device\n"
+           "  anisette             check the anisette (machine identity) service\n"
            "  sign IN.ipa OUT.ipa --cert CERT.pem --key KEY.pem --profile P.mobileprovision\n"
            "       [--chain CA.pem] [--bundle-id ID]\n"
            "                       re-sign with an existing certificate and profile\n",
@@ -63,11 +78,21 @@ ParseArgs (int argc, char ** argv, CliArgs * args)
 
     args->operand_count = 0;
     args->verbose       = false;
+    args->revoke_any    = false;
+    args->all           = false;
     for (i = 1; i < argc; i++)
     {
         if (strcmp (argv[i], "-v") == 0)
         {
             args->verbose = true;
+        }
+        else if (strcmp (argv[i], "--revoke-any") == 0)
+        {
+            args->revoke_any = true;
+        }
+        else if (strcmp (argv[i], "--all") == 0)
+        {
+            args->all = true;
         }
         else if (strcmp (argv[i], "-u") == 0 && i + 1 < argc)
         {
@@ -314,6 +339,35 @@ ExtensionBundleId (rt::StrView original_app, rt::StrView new_app, rt::StrView or
 }
 
 static int
+CommandAnisette ()
+{
+    apple::AnisetteProvider         provider;
+    rt::Status                      status;
+    rt::Result<apple::AnisetteData> data;
+    rt::String                      path;
+
+    path   = core::AnisettePath ();
+    status = provider.Load (path.View ());
+    if (status.Failed ())
+    {
+        return Fail (status.error);
+    }
+    printf ("server       %s\n", provider.server.CStr ());
+    printf ("provisioned  %s\n", provider.adi_pb.Empty () ? "no (provisioning now)" : "yes");
+    data = provider.Fetch ();
+    if (data.Failed ())
+    {
+        return Fail (data.error);
+    }
+    printf ("device id    %s\n", data.value.device_id.CStr ());
+    printf ("client info  %s\n", data.value.client_info.CStr ());
+    printf ("MD-M         %.12s... (%zu chars)\n", data.value.machine_id.CStr (), data.value.machine_id.Size ());
+    printf ("MD           %.12s... (%zu chars)\n", data.value.one_time_token.CStr (), data.value.one_time_token.Size ());
+    printf ("RINFO        %s\n", data.value.routing_info.CStr ());
+    return 0;
+}
+
+static int
 CommandSign (const CliArgs & args)
 {
     rt::Result<rt::Bytes>                 cert;
@@ -415,6 +469,231 @@ CommandSign (const CliArgs & args)
     return 0;
 }
 
+// Reads a line from the terminal; echo off for secrets.
+static bool
+ReadLine (const char * prompt, bool secret, rt::String * out)
+{
+    char    buffer[512];
+    termios original;
+    termios quiet;
+    bool    restore;
+    usize   length;
+
+    fputs (prompt, stderr);
+    fflush (stderr);
+    restore = false;
+    if (secret && isatty (STDIN_FILENO) && tcgetattr (STDIN_FILENO, &original) == 0)
+    {
+        quiet = original;
+        quiet.c_lflag &= ~(tcflag_t) ECHO;
+        tcsetattr (STDIN_FILENO, TCSAFLUSH, &quiet);
+        restore = true;
+    }
+    if (fgets (buffer, sizeof (buffer), stdin) == nullptr)
+    {
+        buffer[0] = '\0';
+    }
+    if (restore)
+    {
+        tcsetattr (STDIN_FILENO, TCSAFLUSH, &original);
+        fputc ('\n', stderr);
+    }
+    length = strlen (buffer);
+    while (length > 0 && (buffer[length - 1] == '\n' || buffer[length - 1] == '\r'))
+    {
+        length--;
+    }
+    *out = rt::String::From (rt::StrView (buffer, length));
+    return !out->Empty ();
+}
+
+static bool
+PromptCode (void * ctx, apple::SecondFactor kind, rt::String * code)
+{
+    (void) ctx;
+    if (kind == apple::SecondFactor::TrustedDevice)
+    {
+        return ReadLine ("Enter the verification code shown on your Apple device: ", false, code);
+    }
+    return ReadLine ("Enter the verification code sent by SMS: ", false, code);
+}
+
+static rt::Status
+LoadAnisette (apple::AnisetteProvider * provider)
+{
+    rt::String path;
+
+    path = core::AnisettePath ();
+    return provider->Load (path.View ());
+}
+
+static int
+CommandLogin (const CliArgs & args)
+{
+    apple::AnisetteProvider   anisette;
+    rt::String                apple_id;
+    rt::String                password;
+    rt::Status                status;
+    rt::Result<core::Account> account;
+
+    if (args.operand_count >= 1)
+    {
+        apple_id = rt::String::From (args.operands[0]);
+    }
+    else if (!ReadLine ("Apple ID: ", false, &apple_id))
+    {
+        return 2;
+    }
+    if (!ReadLine ("Password (not stored): ", true, &password))
+    {
+        return 2;
+    }
+    status = LoadAnisette (&anisette);
+    if (status.Failed ())
+    {
+        return Fail (status.error);
+    }
+    account = core::SignIn (apple_id.View (), password.View (), &anisette, PromptCode, nullptr);
+    memset (password.data, 0, password.Size ());
+    if (account.Failed ())
+    {
+        return Fail (account.error);
+    }
+    printf ("signed in as %s, team %s (%s)\n", account.value.apple_id.CStr (), account.value.team_name.CStr (), account.value.team_id.CStr ());
+    return 0;
+}
+
+static int
+CommandAccount ()
+{
+    rt::Result<core::Account> account;
+    rt::String                expiry;
+
+    account = core::LoadAccount ();
+    if (account.Failed ())
+    {
+        printf ("not signed in\n");
+        return 1;
+    }
+    expiry = account.value.token_expiry > 0 ? rt::FormatIso8601 (account.value.token_expiry) : rt::String::From ("unknown");
+    printf ("apple id   %s\nteam       %s (%s)\nsession    %s (expires %s)\n", account.value.apple_id.CStr (), account.value.team_name.CStr (), account.value.team_id.CStr (), account.value.IsUsable () ? "valid" : "expired", expiry.CStr ());
+    return 0;
+}
+
+static void
+PrintStage (void * ctx, rt::StrView stage, i32 percent)
+{
+    (void) ctx;
+    fprintf (stderr, "[%3d%%] %.*s\n", percent, (int) stage.size, stage.data);
+}
+
+static int
+CommandSideload (const CliArgs & args)
+{
+    rt::Result<core::Account>        account;
+    apple::AnisetteProvider          anisette;
+    rt::Result<device::Device>       target;
+    rt::Status                       status;
+    core::SideloadOptions            options;
+    rt::Result<core::SideloadResult> result;
+    rt::String                       expiry;
+
+    if (args.operand_count != 1)
+    {
+        PrintUsage ();
+        return 2;
+    }
+    account = core::LoadAccount ();
+    if (account.Failed ())
+    {
+        fprintf (stderr, "error: not signed in; run: iloader-cli login\n");
+        return 1;
+    }
+    status = LoadAnisette (&anisette);
+    if (status.Failed ())
+    {
+        return Fail (status.error);
+    }
+    target = device::OpenDevice (args.udid);
+    if (target.Failed ())
+    {
+        return Fail (target.error);
+    }
+    options.revoke   = args.revoke_any ? core::RevokePolicy::Any : core::RevokePolicy::OwnOnly;
+    options.progress = PrintStage;
+    result           = core::Sideload (account.value, &anisette, target.value, args.operands[0], options);
+    if (result.Failed ())
+    {
+        return Fail (result.error);
+    }
+    expiry = rt::FormatIso8601 (result.value.expires);
+    printf ("installed %s as %s; expires %s\n", result.value.name.CStr (), result.value.bundle_id.CStr (), expiry.CStr ());
+    return 0;
+}
+
+static int
+CommandList ()
+{
+    rt::Result<rt::Vec<core::SideloadedApp>> apps;
+    usize                                    i;
+    i64                                      now;
+    i64                                      left;
+
+    apps = core::LoadApps ();
+    if (apps.Failed ())
+    {
+        return Fail (apps.error);
+    }
+    if (apps.value.Empty ())
+    {
+        printf ("no apps installed with iloader yet\n");
+        return 0;
+    }
+    now = rt::UnixSeconds ();
+    for (i = 0; i < apps.value.Size (); i++)
+    {
+        left = apps.value[i].expires - now;
+        printf ("%-40s %-20s %s  %s\n", apps.value[i].bundle_id.CStr (), apps.value[i].name.CStr (), apps.value[i].udid.CStr (), left <= 0 ? "EXPIRED" : rt::String::Format ("%lldd %lldh left", (long long) (left / 86400), (long long) (left % 86400 / 3600)).CStr ());
+    }
+    return 0;
+}
+
+static int
+CommandRefresh (const CliArgs & args)
+{
+    rt::Result<core::Account>  account;
+    apple::AnisetteProvider    anisette;
+    rt::Result<device::Device> target;
+    rt::Status                 status;
+    core::SideloadOptions      options;
+    usize                      refreshed;
+
+    account = core::LoadAccount ();
+    if (account.Failed ())
+    {
+        fprintf (stderr, "error: not signed in; run: iloader-cli login\n");
+        return 1;
+    }
+    status = LoadAnisette (&anisette);
+    if (status.Failed ())
+    {
+        return Fail (status.error);
+    }
+    target = device::OpenDevice (args.udid);
+    if (target.Failed ())
+    {
+        return Fail (target.error);
+    }
+    options.progress = PrintStage;
+    status           = core::RefreshApps (account.value, &anisette, target.value, args.all ? 400 * 86400 : 2 * 86400, options, &refreshed);
+    printf ("refreshed %zu app(s)\n", refreshed);
+    if (status.Failed ())
+    {
+        return Fail (status.error);
+    }
+    return 0;
+}
+
 int
 main (int argc, char ** argv)
 {
@@ -458,6 +737,34 @@ main (int argc, char ** argv)
     if (args.command.Equals ("sign"))
     {
         return CommandSign (args);
+    }
+    if (args.command.Equals ("anisette"))
+    {
+        return CommandAnisette ();
+    }
+    if (args.command.Equals ("login"))
+    {
+        return CommandLogin (args);
+    }
+    if (args.command.Equals ("logout"))
+    {
+        return core::DeleteAccount ().Failed () ? 1 : 0;
+    }
+    if (args.command.Equals ("account"))
+    {
+        return CommandAccount ();
+    }
+    if (args.command.Equals ("sideload"))
+    {
+        return CommandSideload (args);
+    }
+    if (args.command.Equals ("list"))
+    {
+        return CommandList ();
+    }
+    if (args.command.Equals ("refresh"))
+    {
+        return CommandRefresh (args);
     }
     PrintUsage ();
     return 2;

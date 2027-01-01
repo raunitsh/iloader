@@ -26,6 +26,10 @@ bool IsMachO (const u8 * data, usize size);
 // universal binary are dropped (iOS 11+ runs only 64-bit code).
 rt::Result<rt::Bytes> SignMachO (const u8 * data, usize size, const CodeSignOptions & options);
 
+// The XML entitlements embedded in an existing signature (first 64-bit slice), or an empty dict
+// when the binary has none.
+rt::Result<fmt::Plist> ReadEntitlements (const u8 * data, usize size);
+
 // Apple's DER entitlements format (blob 0xfade7172), required by iOS 15+.
 rt::Bytes EncodeDerEntitlements (const fmt::Plist & entitlements);
 

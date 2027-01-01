@@ -22,6 +22,8 @@ struct TlsOptions
     rt::StrView client_cert_pem;        // Optional client certificate (lockdown pairing certificates).
     rt::StrView client_key_pem;
     bool        tls12_only;
+    const u8 *  extra_ca_der;        // An additional trust anchor (e.g. Apple Root CA), or null.
+    usize       extra_ca_size;
 
     TlsOptions ();
 };

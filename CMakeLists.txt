@@ -71,16 +71,25 @@ iloader_apply_rules(rt)
 
 # Everything except the front ends: formats, networking, device protocols, Apple services, signing.
 add_library(core STATIC
+    src/apple/anisette.cpp
+    src/apple/certs.cpp
+    src/apple/devportal.cpp
+    src/apple/gsa.cpp
+    src/apple/srp.cpp
+    src/core/sideload.cpp
+    src/core/store.cpp
     src/crypto/digest.cpp
     src/device/afc.cpp
     src/device/installer.cpp
     src/device/lockdown.cpp
     src/device/usbmux.cpp
     src/fmt/inflate.cpp
+    src/fmt/json.cpp
     src/fmt/plist.cpp
     src/fmt/plist_binary.cpp
     src/fmt/plist_xml.cpp
     src/fmt/zip.cpp
+    src/net/http.cpp
     src/net/socket.cpp
     src/net/tls.cpp
     src/sign/bundle.cpp
@@ -111,7 +120,8 @@ add_executable(iloader-tests
     tests/rt_sort_test.cpp
     tests/rt_str_test.cpp
     tests/rt_vec_test.cpp
-    tests/sign_test.cpp)
+    tests/sign_test.cpp
+    tests/apple_test.cpp)
 iloader_apply_rules(iloader-tests)
 target_compile_definitions(iloader-tests PRIVATE ILOADER_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
 target_link_libraries(iloader-tests PRIVATE core)
