@@ -13,7 +13,7 @@
 namespace apple
 {
 
-const char * const DefaultAnisetteServers[]   = {"https://ani.sidestore.io", "https://ani.sidestore.app", "https://anisette.wedotstud.io"};
+const char * const DefaultAnisetteServers[]   = {"https://ani.iloader.app", "https://ani.sidestore.io", "https://ani.sidestore.app"};
 const usize        DefaultAnisetteServerCount = sizeof (DefaultAnisetteServers) / sizeof (DefaultAnisetteServers[0]);
 
 static const char * const LookupUrl = "https://gsa.apple.com/grandslam/GsService2/lookup";
@@ -55,6 +55,17 @@ RandomUuid ()
 }
 
 void
+AddGrandSlamHeaders (net::HttpHeaders * headers, rt::StrView client_info, rt::StrView user_agent)
+{
+    headers->Set ("Content-Type", "text/x-xml-plist");
+    headers->Set ("Accept", "text/x-xml-plist");
+    headers->Set ("X-Mme-Client-Info", client_info);
+    headers->Set ("User-Agent", user_agent);
+    AddClientAppHeaders (headers);
+    headers->Set ("X-Apple-I-SRL-NO", MachineSerial);
+}
+
+void
 AddClientAppHeaders (net::HttpHeaders * headers)
 {
     headers->Set ("X-Apple-Client-App-Name", ClientAppName);
@@ -81,27 +92,24 @@ AnisetteData::AddHeaders (net::HttpHeaders * headers, bool with_client_info) con
     }
 }
 
+// Exactly what isideload (a client that works after Apple's 2026-12-25 change) sends: flags as
+// strings, and only the device id and the two anisette values besides them.
 fmt::Plist
 AnisetteData::Cpd () const
 {
     fmt::Plist cpd;
 
     cpd = fmt::Plist::MakeDict ();
-    cpd.Set ("bootstrap", fmt::Plist::MakeBool (true));
-    cpd.Set ("icscrec", fmt::Plist::MakeBool (true));
+    cpd.Set ("bootstrap", fmt::Plist::MakeString ("true"));
+    cpd.Set ("icscrec", fmt::Plist::MakeString ("true"));
     cpd.Set ("loc", fmt::Plist::MakeString ("en_US"));
-    cpd.Set ("pbe", fmt::Plist::MakeBool (false));
-    cpd.Set ("prkgen", fmt::Plist::MakeBool (true));
+    cpd.Set ("pbe", fmt::Plist::MakeString ("false"));
+    cpd.Set ("prkgen", fmt::Plist::MakeString ("true"));
     cpd.Set ("svct", fmt::Plist::MakeString ("iCloud"));
-    cpd.Set ("X-Apple-I-Client-Time", fmt::Plist::MakeString (client_time.View ()));
-    cpd.Set ("X-Apple-Locale", fmt::Plist::MakeString ("en_US"));
-    cpd.Set ("X-Apple-I-TimeZone", fmt::Plist::MakeString ("UTC"));
-    cpd.Set ("X-Apple-I-MD", fmt::Plist::MakeString (one_time_token.View ()));
-    cpd.Set ("X-Apple-I-MD-LU", fmt::Plist::MakeString (local_user_id.View ()));
-    cpd.Set ("X-Apple-I-MD-M", fmt::Plist::MakeString (machine_id.View ()));
-    cpd.Set ("X-Mme-Device-Id", fmt::Plist::MakeString (device_id.View ()));
-    cpd.Set ("X-Apple-I-SRL-NO", fmt::Plist::MakeString (MachineSerial));
     cpd.Set ("capp", fmt::Plist::MakeString (ClientAppName));
+    cpd.Set ("X-Mme-Device-Id", fmt::Plist::MakeString (device_id.View ()));
+    cpd.Set ("X-Apple-I-MD", fmt::Plist::MakeString (one_time_token.View ()));
+    cpd.Set ("X-Apple-I-MD-M", fmt::Plist::MakeString (machine_id.View ()));
     return cpd;
 }
 
@@ -233,26 +241,16 @@ AppleProvisioningRequest (const AnisetteProvider & provider, rt::StrView method,
     net::HttpRequest request;
     rt::String       local_user;
     rt::String       device;
-    rt::String       now;
 
     local_user            = provider.LocalUserId ();
     device                = provider.DeviceId ();
-    now                   = rt::FormatIso8601 (rt::UnixSeconds ());
     request.method        = rt::String::From (method);
     request.url           = rt::String::From (url);
     request.extra_ca_der  = AppleRootCa;
     request.extra_ca_size = AppleRootCaSize;
-    request.headers.Set ("X-Mme-Client-Info", provider.client_info.View ());
-    request.headers.Set ("User-Agent", provider.user_agent.View ());
-    request.headers.Set ("Content-Type", "text/x-xml-plist");
+    AddGrandSlamHeaders (&request.headers, provider.client_info.View (), provider.user_agent.View ());
     request.headers.Set ("X-Apple-I-MD-LU", local_user.View ());
     request.headers.Set ("X-Mme-Device-Id", device.View ());
-    request.headers.Set ("X-Apple-I-Client-Time", now.View ());
-    request.headers.Set ("X-Apple-I-TimeZone", "UTC");
-    request.headers.Set ("X-Apple-Locale", "en_US");
-    request.headers.Set ("X-Apple-I-SRL-NO", MachineSerial);
-    request.headers.Set ("Accept", "text/x-xml-plist");
-    AddClientAppHeaders (&request.headers);
     return request;
 }
 
