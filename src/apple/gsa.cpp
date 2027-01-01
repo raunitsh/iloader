@@ -312,6 +312,12 @@ SrpLogin (rt::StrView apple_id, rt::StrView password, const AnisetteData & anise
     reply_status = reply.value.Get ("Status");
     if (reply_status != nullptr && reply_status->GetInteger ("ec", 0) != 0)
     {
+        rt::LogDebug ("GrandSlam init was rejected");
+        if (reply_status->GetInteger ("ec", 0) == -20970)
+        {
+            StatusError (*reply_status);
+            return rt::Status::Fail (AuthError ("Apple doesn't recognise this Apple ID; check the spelling (it is usually your email address)"));
+        }
         return rt::Status::Fail (StatusError (*reply_status));
     }
     salt       = DataOrNull (reply.value, "s");
@@ -323,6 +329,7 @@ SrpLogin (rt::StrView apple_id, rt::StrView password, const AnisetteData & anise
     {
         return rt::Status::Fail (AuthError ("Apple's sign-in challenge is incomplete"));
     }
+    rt::LogDebug ("GrandSlam init ok: protocol %.*s, %lld iterations, %zu-byte salt, %zu-byte B", (int) protocol.size, protocol.data, (long long) iterations, salt->Size (), server_b->Size ());
     password_key = GsaPasswordKey (password, *salt, (u32) iterations, protocol.Equals ("s2k_fo"));
     if (password_key.Failed ())
     {
@@ -347,6 +354,12 @@ SrpLogin (rt::StrView apple_id, rt::StrView password, const AnisetteData & anise
     reply_status = reply.value.Get ("Status");
     if (reply_status != nullptr && reply_status->GetInteger ("ec", 0) != 0)
     {
+        rt::LogDebug ("GrandSlam complete was rejected (the password proof did not verify)");
+        if (reply_status->GetInteger ("ec", 0) == -20970 || reply_status->GetInteger ("ec", 0) == -22406)
+        {
+            StatusError (*reply_status);
+            return rt::Status::Fail (AuthError ("incorrect password for this Apple ID"));
+        }
         return rt::Status::Fail (StatusError (*reply_status));
     }
     m2 = DataOrNull (reply.value, "M2");
@@ -380,6 +393,34 @@ SrpLogin (rt::StrView apple_id, rt::StrView password, const AnisetteData & anise
     return rt::Status::Ok ();
 }
 
+static rt::StrView
+TrimSpaces (rt::StrView text)
+{
+    while (!text.Empty () && (text.data[0] == ' ' || text.data[0] == '\t'))
+    {
+        text = text.Sub (1, text.size);
+    }
+    while (!text.Empty () && (text.data[text.size - 1] == ' ' || text.data[text.size - 1] == '\t'))
+    {
+        text.size--;
+    }
+    return text;
+}
+
+// "r…@gmail.com": enough to spot typing mistakes in logs without recording the address.
+static rt::String
+MaskedAppleId (rt::StrView apple_id)
+{
+    isize at;
+
+    at = apple_id.FindChar ('@');
+    if (at <= 0)
+    {
+        return rt::String::Format ("(%zu characters, no @)", apple_id.size);
+    }
+    return rt::String::Format ("%c…%.*s (%zu characters)", apple_id.data[0], (int) (apple_id.size - (usize) at), apple_id.data + at, apple_id.size);
+}
+
 rt::Result<GsaSession>
 GsaLogin (rt::StrView apple_id, rt::StrView password, AnisetteProvider * anisette_provider, CodePrompt prompt, void * ctx)
 {
@@ -391,7 +432,11 @@ GsaLogin (rt::StrView apple_id, rt::StrView password, AnisetteProvider * anisett
     rt::String               identity;
     const rt::Bytes *        value;
     i32                      round;
+    rt::String               masked;
 
+    apple_id = TrimSpaces (apple_id);
+    masked   = MaskedAppleId (apple_id);
+    rt::LogDebug ("signing in as %s", masked.CStr ());
     for (round = 0; round < MaxLoginRounds; round++)
     {
         anisette = anisette_provider->Fetch ();
