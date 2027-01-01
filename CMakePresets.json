@@ -3,13 +3,13 @@
     "configurePresets": [
         {
             "name": "dev",
-            "displayName": "Debug (clang, Ninja)",
+            "displayName": "Optimized with debug info (clang, Ninja)",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build",
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",
-                "CMAKE_BUILD_TYPE": "Debug"
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
             }
         },
         {

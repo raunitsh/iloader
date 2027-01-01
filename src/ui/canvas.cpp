@@ -148,24 +148,20 @@ static u32
 Over (u32 destination, u32 source)
 {
     u32 inverse;
-    u32 result;
-    i32 shift;
-    u32 s;
-    u32 d;
+    u32 rb;
+    u32 ag;
 
     inverse = 255 - (source >> 24);
     if (inverse == 0)
     {
         return source;
     }
-    result = 0;
-    for (shift = 0; shift < 32; shift += 8)
-    {
-        s = (source >> shift) & 0xFF;
-        d = (destination >> shift) & 0xFF;
-        result |= ((s + (d * inverse + 127) / 255) & 0xFF) << shift;
-    }
-    return result;
+    // Two channels at a time; (x * a + 128) * 257 >> 16 is x * a / 255 rounded.
+    rb = (destination & 0x00FF00FFu) * inverse + 0x00800080u;
+    rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+    ag = ((destination >> 8) & 0x00FF00FFu) * inverse + 0x00800080u;
+    ag = (ag + ((ag >> 8) & 0x00FF00FFu)) & 0xFF00FF00u;
+    return source + rb + ag;
 }
 
 void
@@ -281,7 +277,13 @@ Canvas::FillRoundedRect (Rect logical, f32 radius, Color color)
     i32  bottom;
     f32  distance;
     Rect clip;
-    f32  corner;
+    f32  x0;
+    f32  x1;
+    i32  span_left;
+    i32  span_right;
+    u32  solid;
+    bool opaque;
+    f32  cover_y;
 
     if (radius <= 0.5f)
     {
@@ -298,20 +300,38 @@ Canvas::FillRoundedRect (Rect logical, f32 radius, Color color)
     right  = (i32) fminf (ceilf (cx + hx), clip.x + clip.w);
     top    = (i32) fmaxf (floorf (cy - hy), clip.y);
     bottom = (i32) fminf (ceilf (cy + hy), clip.y + clip.h);
-    corner = r + 1.0f;
+    x0     = cx - hx;
+    x1     = cx + hx;
+    solid  = Premultiply (color, 1.0f);
+    opaque = (solid >> 24) == 255;
     for (py = top; py < bottom; py++)
     {
-        for (px = left; px < right; px++)
+        if (fabsf ((f32) py + 0.5f - cy) < hy - r - 1.0f)
         {
-            // Only the corner regions need the distance function.
-            if (fabsf ((f32) px + 0.5f - cx) < hx - corner || fabsf ((f32) py + 0.5f - cy) < hy - corner)
+            // Straight section: like FillRect, with fractional coverage only at the two edges.
+            cover_y    = fminf ((f32) (py + 1), cy + hy) - fmaxf ((f32) py, cy - hy);
+            span_left  = (i32) ceilf (x0);
+            span_right = (i32) floorf (x1);
+            for (px = left; px < right; px++)
             {
-                if ((f32) px >= cx - hx && (f32) px + 1 <= cx + hx && (f32) py >= cy - hy && (f32) py + 1 <= cy + hy)
+                if (px >= span_left && px < span_right)
                 {
-                    BlendPixel (px, py, color, 1.0f);
+                    if (opaque && cover_y >= 1.0f)
+                    {
+                        pixels[py * stride + px] = solid;
+                    }
+                    else
+                    {
+                        BlendPixel (px, py, color, cover_y);
+                    }
                     continue;
                 }
+                BlendPixel (px, py, color, (fminf ((f32) (px + 1), x1) - fmaxf ((f32) px, x0)) * cover_y);
             }
+            continue;
+        }
+        for (px = left; px < right; px++)
+        {
             distance = RoundedRectDistance ((f32) px + 0.5f - cx, (f32) py + 0.5f - cy, hx, hy, r);
             BlendPixel (px, py, color, 0.5f - distance);
         }
@@ -336,22 +356,33 @@ Canvas::StrokeRoundedRect (Rect logical, f32 radius, f32 thickness, Color color)
     f32  distance;
     f32  coverage;
     Rect clip;
+    i32  inner_left;
+    i32  inner_right;
+    bool straight;
 
-    clip   = clips.Last ();
-    cx     = (logical.x + logical.w * 0.5f) * scale;
-    cy     = (logical.y + logical.h * 0.5f) * scale;
-    hx     = logical.w * 0.5f * scale;
-    hy     = logical.h * 0.5f * scale;
-    r      = fminf (fmaxf (radius * scale, 0.0f), fminf (hx, hy));
-    t      = fmaxf (thickness * scale, 1.0f);
-    left   = (i32) fmaxf (floorf (cx - hx - 1), clip.x);
-    right  = (i32) fminf (ceilf (cx + hx + 1), clip.x + clip.w);
-    top    = (i32) fmaxf (floorf (cy - hy - 1), clip.y);
-    bottom = (i32) fminf (ceilf (cy + hy + 1), clip.y + clip.h);
+    clip        = clips.Last ();
+    cx          = (logical.x + logical.w * 0.5f) * scale;
+    cy          = (logical.y + logical.h * 0.5f) * scale;
+    hx          = logical.w * 0.5f * scale;
+    hy          = logical.h * 0.5f * scale;
+    r           = fminf (fmaxf (radius * scale, 0.0f), fminf (hx, hy));
+    t           = fmaxf (thickness * scale, 1.0f);
+    left        = (i32) fmaxf (floorf (cx - hx - 1), clip.x);
+    right       = (i32) fminf (ceilf (cx + hx + 1), clip.x + clip.w);
+    top         = (i32) fmaxf (floorf (cy - hy - 1), clip.y);
+    bottom      = (i32) fminf (ceilf (cy + hy + 1), clip.y + clip.h);
+    inner_left  = (i32) floorf (cx - hx + t + 1);
+    inner_right = (i32) ceilf (cx + hx - t - 1);
     for (py = top; py < bottom; py++)
     {
+        // Away from the corners and the top/bottom edges, only the left and right bands matter.
+        straight = fabsf ((f32) py + 0.5f - cy) < hy - fmaxf (r, t) - 1.5f;
         for (px = left; px < right; px++)
         {
+            if (straight && px > inner_left && px < inner_right)
+            {
+                px = inner_right;
+            }
             distance = RoundedRectDistance ((f32) px + 0.5f - cx, (f32) py + 0.5f - cy, hx, hy, r);
             // Inside band [-t, 0] of the shape boundary.
             coverage = fminf (0.5f - distance, distance + t + 0.5f);

@@ -70,7 +70,7 @@ HashId (rt::StrView text, u64 seed)
 }
 
 Ui::Ui () :
-    canvas (nullptr), window (nullptr), regular (nullptr), medium (nullptr), theme (LightTheme ()), mouse_x (-1), mouse_y (-1), mouse_down (false), mouse_pressed (false), mouse_released (false), scroll (0), hot (0), active (0), focus (0), previous_field (0), focus_next (false), keys (), paste (), has_paste (false), dropped (), cursor (CursorShape::Default), caret (0), anchor (0), caret_owner (0), now_ms (0), animating (false), redraw (false), revealed ()
+    canvas (nullptr), window (nullptr), regular (nullptr), medium (nullptr), theme (LightTheme ()), mouse_x (-1), mouse_y (-1), mouse_down (false), mouse_pressed (false), mouse_released (false), scroll (0), hot (0), active (0), focus (0), previous_field (0), focus_next (false), keys (), paste (), has_paste (false), dropped (), cursor (CursorShape::Default), caret (0), anchor (0), caret_owner (0), now_ms (0), animating (false), redraw (false), revealed (), wake_ms (0)
 {
 }
 
@@ -92,6 +92,7 @@ Ui::BeginFrame (Canvas * target, Window * source, u64 time_ms)
     cursor         = CursorShape::Default;
     animating      = false;
     redraw         = false;
+    wake_ms        = 0;
     keys.Clear ();
     dropped.Clear ();
     has_paste = false;
@@ -609,7 +610,8 @@ Ui::TextField (u64 id, Rect rect, rt::String * value, rt::StrView placeholder, b
         {
             canvas->FillRect (MakeRect (caret_x, rect.y + 8, 1.5f, rect.h - 16), theme.text);
         }
-        animating = true;
+        // The caret only needs a new frame when it toggles, not every frame.
+        wake_ms = (now_ms / 530 + 1) * 530;
     }
     canvas->PopClip ();
     if (focus == id)

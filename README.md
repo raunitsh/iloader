@@ -8,7 +8,7 @@ C++ standard library; the only dependencies are libc and a vendored mbedTLS.
 
 ```sh
 git submodule update --init --recursive
-cmake --preset dev && cmake --build build          # Debug build in build/
+cmake --preset dev && cmake --build build          # optimized + debug info, in build/
 cmake --preset release && cmake --build build-release
 sudo cmake --install build-release                  # iloader, iloader-cli, desktop entry, icon
 ```

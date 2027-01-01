@@ -77,6 +77,7 @@ struct Ui
     bool                animating;        // Something needs another frame soon.
     bool                redraw;           // Input changed state; draw again even without new events.
     rt::Vec<u64>        revealed;         // Secret fields whose text is currently shown.
+    u64                 wake_ms;          // Earliest time something changes on its own (caret blink), or 0.
 
     Ui ();
 

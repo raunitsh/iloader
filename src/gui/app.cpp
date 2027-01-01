@@ -216,6 +216,14 @@ App::Run ()
         {
             timeout = 16;
         }
+        else if (ui.wake_ms != 0)
+        {
+            timeout = ui.wake_ms > now ? (i32) (ui.wake_ms - now) : 0;
+            if (ui.wake_ms <= now)
+            {
+                window.dirty = true;
+            }
+        }
         repeat = window.Tick (now);
         if (repeat >= 0 && repeat < timeout)
         {
@@ -1521,6 +1529,7 @@ App::RunScript (rt::StrView script_path, rt::StrView output_directory)
     rt::Bytes             png;
     rt::Status            status;
     i32                   frames;
+    u64                   started;
 
     script = rt::ReadFile (script_path);
     if (script.Failed ())
@@ -1586,6 +1595,16 @@ App::RunScript (rt::StrView script_path, rt::StrView output_directory)
                 usleep (50000);
                 HeadlessFrame (1000, 680);
             }
+        }
+        else if (command.Equals ("bench"))
+        {
+            // Draws the current page x times and reports the average frame time.
+            started = rt::MonotonicMs ();
+            for (frames = 0; frames < (i32) x; frames++)
+            {
+                HeadlessFrame (1000, 680);
+            }
+            rt::LogInfo ("bench: %.2f ms per frame over %d frames", (f64) (rt::MonotonicMs () - started) / (f64) (x > 0 ? x : 1), (i32) x);
         }
         else if (command.Equals ("shot"))
         {
