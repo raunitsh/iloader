@@ -3,6 +3,7 @@
 #include "rt/log.h"
 
 #include <stdlib.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -415,6 +416,10 @@ HttpSend (const HttpRequest & request)
         head.AppendFormat ("Content-Length: %zu\r\n", request.body.Size ());
     }
     head.Append ("\r\n");
+    if (getenv ("ILOADER_TRACE_HTTP") != nullptr && url.host.View ().Equals (getenv ("ILOADER_TRACE_HTTP")))
+    {
+        rt::LogInfo ("HTTP trace:\n%s%.*s", head.CStr (), (int) request.body.Size (), (const char *) request.body.Data ());
+    }
     status = stream->SendAll (head.CStr (), head.Size ());
     if (!status.Failed () && !request.body.Empty ())
     {

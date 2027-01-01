@@ -80,7 +80,7 @@ GsaRequest (const AnisetteData & anisette, fmt::Plist parameters)
     request.extra_ca_size = AppleRootCaSize;
     request.headers.Set ("Content-Type", "text/x-xml-plist");
     request.headers.Set ("Accept", "*/*");
-    request.headers.Set ("User-Agent", GsaUserAgent);
+    request.headers.Set ("User-Agent", anisette.user_agent.Empty () ? rt::StrView (GsaUserAgent) : anisette.user_agent.View ());
     request.headers.Set ("X-MMe-Client-Info", anisette.client_info.View ());
     AddClientAppHeaders (&request.headers);
     rt::LogDebug ("GrandSlam request: client info %s, machine id %zu chars, device id %zu chars", anisette.client_info.Empty () ? "MISSING" : anisette.client_info.CStr (), anisette.machine_id.Size (), anisette.device_id.Size ());

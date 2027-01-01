@@ -116,7 +116,7 @@ AnisetteProvider::LocalUserId () const
     u8 digest[crypto::Sha256Size];
 
     crypto::Sha256 (identifier.Data (), identifier.Size (), digest);
-    return Uppercase (rt::HexEncode (digest, sizeof (digest)).View ());
+    return rt::HexEncode (digest, sizeof (digest));
 }
 
 rt::String
@@ -124,7 +124,7 @@ AnisetteProvider::DeviceId () const
 {
     rt::String hex;
 
-    hex = Uppercase (rt::HexEncode (identifier.Data (), identifier.Size ()).View ());
+    hex = rt::HexEncode (identifier.Data (), identifier.Size ());
     return rt::String::Format ("%.8s-%.4s-%.4s-%.4s-%.12s", hex.CStr (), hex.CStr () + 8, hex.CStr () + 12, hex.CStr () + 16, hex.CStr () + 20);
 }
 
@@ -219,12 +219,10 @@ AnisetteProvider::FetchClientInfo ()
     {
         return rt::Status::Fail (AnisetteError ("anisette server: bad client_info reply"));
     }
-    client_info = rt::String::From (json.value.GetString ("client_info"));
-    user_agent  = rt::String::From (json.value.GetString ("user_agent"));
-    if (client_info.Empty ())
-    {
-        return rt::Status::Fail (AnisetteError ("anisette server: no client_info"));
-    }
+    // The server's suggested client (an old macOS) is replaced: Apple refuses stale clients since
+    // its 2026-12-25 change, and only consistency between provisioning and sign-in matters.
+    client_info = rt::String::From (MacClientInfo);
+    user_agent  = rt::String::From (MacUserAgent);
     return rt::Status::Ok ();
 }
 

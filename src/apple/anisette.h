@@ -15,8 +15,12 @@ static const char * const ClientBundleId = "com.apple.dt.Xcode";
 static const char * const ClientAppInfo  = "com.apple.gs.xcode.auth";
 static const char * const XcodeVersion   = "27.0 (27A5218g)";
 static const char * const MachineSerial  = "C02000000000";
+// A current macOS client (as verified working after the change); used for provisioning and
+// sign-in alike, since Apple checks that the two match.
+static const char * const MacClientInfo = "<MacBookPro17,1> <Mac OS X;26.2.2;25C56> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+static const char * const MacUserAgent  = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0";
 // Bumped when provisioning changes in a way that makes older saved identities unusable.
-static const i64 AnisetteStateVersion = 2;
+static const i64 AnisetteStateVersion = 3;
 
 // Adds the app-identity headers (client app name, bundle id, app info, Xcode version).
 void AddClientAppHeaders (net::HttpHeaders * headers);
