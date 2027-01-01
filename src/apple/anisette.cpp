@@ -8,6 +8,8 @@
 #include "rt/log.h"
 #include "rt/time.h"
 
+#include <unistd.h>
+
 namespace apple
 {
 
@@ -401,16 +403,17 @@ AnisetteProvider::Provision ()
     }
 }
 
-rt::Result<AnisetteData>
-AnisetteProvider::FetchShared ()
+static rt::Result<AnisetteData>
+FetchSharedFrom (rt::StrView server, const AnisetteProvider & provider)
 {
     net::HttpRequest              request;
     rt::Result<net::HttpResponse> response;
     rt::Result<fmt::Plist>        reply;
     AnisetteData                  data;
 
-    request.url = rt::String::Format ("%s/", server.CStr ());
-    response    = net::HttpSend (request);
+    request.url        = rt::String::Format ("%.*s/", (int) server.size, server.data);
+    request.timeout_ms = 15000;
+    response           = net::HttpSend (request);
     if (response.Failed ())
     {
         return rt::Result<AnisetteData>::Fail (response.error);
@@ -418,7 +421,7 @@ AnisetteProvider::FetchShared ()
     reply = fmt::ParseJson (rt::BytesView (response.value.body));
     if (reply.Failed () || reply.value.GetString ("X-Apple-I-MD").Empty ())
     {
-        return rt::Result<AnisetteData>::Fail (AnisetteError ("could not get anisette data: Apple is not provisioning new machines from this network right now and the server has no shared identity available; try again later or choose another anisette server"));
+        return rt::Result<AnisetteData>::Fail (AnisetteError ("anisette server has no shared identity available"));
     }
     data.one_time_token = rt::String::From (reply.value.GetString ("X-Apple-I-MD"));
     data.machine_id     = rt::String::From (reply.value.GetString ("X-Apple-I-MD-M"));
@@ -426,13 +429,45 @@ AnisetteProvider::FetchShared ()
     data.local_user_id  = rt::String::From (reply.value.GetString ("X-Apple-I-MD-LU"));
     data.device_id      = rt::String::From (reply.value.GetString ("X-Mme-Device-Id"));
     data.client_info    = rt::String::From (reply.value.GetString ("X-Mme-Client-Info"));
-    data.user_agent     = user_agent.Clone ();
+    data.user_agent     = provider.user_agent.Clone ();
     data.client_time    = rt::FormatIso8601 (rt::UnixSeconds ());
     if (data.client_info.Empty ())
     {
-        data.client_info = client_info.Clone ();
+        data.client_info = provider.client_info.Clone ();
     }
     return rt::Result<AnisetteData>::Ok (rt::Move (data));
+}
+
+rt::Result<AnisetteData>
+AnisetteProvider::FetchShared ()
+{
+    rt::Result<AnisetteData> data;
+    i32                      attempt;
+    usize                    i;
+
+    // The configured server first (with a retry, since busy replies are common), then the defaults.
+    for (attempt = 0; attempt < 3; attempt++)
+    {
+        data = FetchSharedFrom (server.View (), *this);
+        if (!data.Failed ())
+        {
+            return data;
+        }
+        usleep (1500000);
+    }
+    for (i = 0; i < DefaultAnisetteServerCount; i++)
+    {
+        if (server.View ().Equals (DefaultAnisetteServers[i]))
+        {
+            continue;
+        }
+        data = FetchSharedFrom (DefaultAnisetteServers[i], *this);
+        if (!data.Failed ())
+        {
+            return data;
+        }
+    }
+    return rt::Result<AnisetteData>::Fail (AnisetteError ("could not get anisette data: Apple is not provisioning new machines from this network right now and no anisette server had a shared identity available; try again later or choose another anisette server"));
 }
 
 rt::Result<AnisetteData>

@@ -38,7 +38,7 @@ StatusError (const fmt::Plist & status)
     code    = status.GetInteger ("ec", 0);
     message = status.GetString ("em");
     rt::LogError ("Apple sign-in error %lld: %.*s", (long long) code, (int) message.size, message.data);
-    if (code == -22406)
+    if (code == -22406 || code == -20970)
     {
         return AuthError ("incorrect Apple ID or password");
     }
