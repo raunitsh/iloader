@@ -76,6 +76,7 @@ add_library(core STATIC
     src/apple/devportal.cpp
     src/apple/gsa.cpp
     src/apple/srp.cpp
+    src/core/autorefresh.cpp
     src/core/sideload.cpp
     src/core/store.cpp
     src/crypto/digest.cpp
@@ -86,6 +87,7 @@ add_library(core STATIC
     src/fmt/inflate.cpp
     src/fmt/json.cpp
     src/fmt/plist.cpp
+    src/fmt/png.cpp
     src/fmt/plist_binary.cpp
     src/fmt/plist_xml.cpp
     src/fmt/zip.cpp
@@ -100,10 +102,24 @@ add_library(core STATIC
 iloader_apply_rules(core)
 target_link_libraries(core PUBLIC rt mbedtls mbedx509 mbedcrypto)
 
-add_executable(iloader src/main.cpp)
+# Hand-written Wayland client, software renderer, TrueType rasterizer and widgets.
+add_library(ui STATIC
+    src/ui/canvas.cpp
+    src/ui/font.cpp
+    src/ui/keymap.cpp
+    src/ui/wayland.cpp
+    src/ui/widgets.cpp
+    src/ui/window.cpp)
+iloader_apply_rules(ui)
+target_link_libraries(ui PUBLIC rt)
+
+add_executable(iloader
+    src/main.cpp
+    src/gui/app.cpp
+    src/gui/worker.cpp)
 iloader_apply_rules(iloader)
 target_compile_definitions(iloader PRIVATE ILOADER_VERSION="${PROJECT_VERSION}")
-target_link_libraries(iloader PRIVATE core)
+target_link_libraries(iloader PRIVATE core ui)
 
 add_executable(iloader-cli src/cli/main.cpp)
 iloader_apply_rules(iloader-cli)
@@ -121,10 +137,11 @@ add_executable(iloader-tests
     tests/rt_str_test.cpp
     tests/rt_vec_test.cpp
     tests/sign_test.cpp
-    tests/apple_test.cpp)
+    tests/apple_test.cpp
+    tests/ui_test.cpp)
 iloader_apply_rules(iloader-tests)
 target_compile_definitions(iloader-tests PRIVATE ILOADER_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
-target_link_libraries(iloader-tests PRIVATE core)
+target_link_libraries(iloader-tests PRIVATE core ui)
 
 if(ILOADER_LINT)
     add_subdirectory(tools/lint)

@@ -26,6 +26,7 @@ step tidy "$root/tools/check_tidy.sh" "$build"
 step deps "$root/tools/check_deps.sh" "$build/iloader" "$build/iloader-cli" "$build/iloader-tests"
 step tests "$build/iloader-tests"
 step sign-verify "$root/tools/check_signing.sh" "$build"
+step ui-smoke "$root/tools/check_ui.sh" "$build"
 step commits "$root/tools/check_commits.sh"
 
 if [ ${#failed[@]} -ne 0 ]; then

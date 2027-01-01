@@ -1,0 +1,453 @@
+#include "ui/canvas.h"
+
+#include <math.h>
+
+namespace ui
+{
+
+Rect
+MakeRect (f32 x, f32 y, f32 w, f32 h)
+{
+    Rect rect;
+
+    rect.x = x;
+    rect.y = y;
+    rect.w = w;
+    rect.h = h;
+    return rect;
+}
+
+bool
+Rect::Contains (f32 px, f32 py) const
+{
+    return px >= x && py >= y && px < x + w && py < y + h;
+}
+
+Rect
+Rect::Inset (f32 amount) const
+{
+    return MakeRect (x + amount, y + amount, w - 2 * amount, h - 2 * amount);
+}
+
+Rect
+Rect::Inset (f32 dx, f32 dy) const
+{
+    return MakeRect (x + dx, y + dy, w - 2 * dx, h - 2 * dy);
+}
+
+Color
+WithAlpha (Color color, f32 alpha)
+{
+    u32 a;
+
+    a = (u32) ((f32) (color >> 24) * alpha + 0.5f);
+    return (a << 24) | (color & 0x00FFFFFF);
+}
+
+Color
+Mix (Color a, Color b, f32 t)
+{
+    u32 result;
+    i32 shift;
+    f32 x;
+    f32 y;
+
+    result = 0;
+    for (shift = 0; shift < 32; shift += 8)
+    {
+        x = (f32) ((a >> shift) & 0xFF);
+        y = (f32) ((b >> shift) & 0xFF);
+        result |= ((u32) (x + (y - x) * t + 0.5f) & 0xFF) << shift;
+    }
+    return result;
+}
+
+Canvas::Canvas () :
+    pixels (nullptr), width (0), height (0), stride (0), scale (1.0f), clips ()
+{
+}
+
+void
+Canvas::Begin (u32 * buffer, i32 buffer_width, i32 buffer_height, f32 pixel_scale)
+{
+    pixels = buffer;
+    width  = buffer_width;
+    height = buffer_height;
+    stride = buffer_width;
+    scale  = pixel_scale;
+    clips.Clear ();
+    clips.Push (MakeRect (0, 0, (f32) width, (f32) height));
+}
+
+Rect
+Canvas::CurrentClip () const
+{
+    return clips.Last ();
+}
+
+void
+Canvas::PushClip (Rect logical)
+{
+    Rect current;
+    Rect next;
+    f32  right;
+    f32  bottom;
+
+    current = clips.Last ();
+    next    = MakeRect (floorf (logical.x * scale), floorf (logical.y * scale), 0, 0);
+    right   = ceilf ((logical.x + logical.w) * scale);
+    bottom  = ceilf ((logical.y + logical.h) * scale);
+    if (next.x < current.x)
+    {
+        next.x = current.x;
+    }
+    if (next.y < current.y)
+    {
+        next.y = current.y;
+    }
+    if (right > current.x + current.w)
+    {
+        right = current.x + current.w;
+    }
+    if (bottom > current.y + current.h)
+    {
+        bottom = current.y + current.h;
+    }
+    next.w = right > next.x ? right - next.x : 0;
+    next.h = bottom > next.y ? bottom - next.y : 0;
+    clips.Push (next);
+}
+
+void
+Canvas::PopClip ()
+{
+    if (clips.Size () > 1)
+    {
+        clips.Pop ();
+    }
+}
+
+static u32
+Premultiply (Color color, f32 coverage)
+{
+    f32 alpha;
+    u32 a;
+    u32 r;
+    u32 g;
+    u32 b;
+
+    alpha = (f32) (color >> 24) / 255.0f * coverage;
+    a     = (u32) (alpha * 255.0f + 0.5f);
+    r     = (u32) ((f32) ((color >> 16) & 0xFF) * alpha + 0.5f);
+    g     = (u32) ((f32) ((color >> 8) & 0xFF) * alpha + 0.5f);
+    b     = (u32) ((f32) (color & 0xFF) * alpha + 0.5f);
+    return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
+static u32
+Over (u32 destination, u32 source)
+{
+    u32 inverse;
+    u32 result;
+    i32 shift;
+    u32 s;
+    u32 d;
+
+    inverse = 255 - (source >> 24);
+    if (inverse == 0)
+    {
+        return source;
+    }
+    result = 0;
+    for (shift = 0; shift < 32; shift += 8)
+    {
+        s = (source >> shift) & 0xFF;
+        d = (destination >> shift) & 0xFF;
+        result |= ((s + (d * inverse + 127) / 255) & 0xFF) << shift;
+    }
+    return result;
+}
+
+void
+Canvas::BlendPixel (i32 x, i32 y, Color color, f32 coverage)
+{
+    Rect clip;
+
+    clip = clips.Last ();
+    if ((f32) x < clip.x || (f32) y < clip.y || (f32) x >= clip.x + clip.w || (f32) y >= clip.y + clip.h || coverage <= 0.0f)
+    {
+        return;
+    }
+    if (coverage > 1.0f)
+    {
+        coverage = 1.0f;
+    }
+    pixels[y * stride + x] = Over (pixels[y * stride + x], Premultiply (color, coverage));
+}
+
+void
+Canvas::Clear (Color color)
+{
+    i32 i;
+    u32 value;
+
+    value = Premultiply (color, 1.0f);
+    for (i = 0; i < width * height; i++)
+    {
+        pixels[i] = value;
+    }
+}
+
+// Fills with fractional edge coverage so rectangles at non-integer scales stay crisp.
+void
+Canvas::FillRect (Rect logical, Color color)
+{
+    f32  x0;
+    f32  y0;
+    f32  x1;
+    f32  y1;
+    i32  px;
+    i32  py;
+    f32  cover_x;
+    f32  cover_y;
+    Rect clip;
+    u32  solid;
+    i32  left;
+    i32  right;
+    i32  top;
+    i32  bottom;
+
+    clip = clips.Last ();
+    x0   = fmaxf (logical.x * scale, clip.x);
+    y0   = fmaxf (logical.y * scale, clip.y);
+    x1   = fminf ((logical.x + logical.w) * scale, clip.x + clip.w);
+    y1   = fminf ((logical.y + logical.h) * scale, clip.y + clip.h);
+    if (x1 <= x0 || y1 <= y0)
+    {
+        return;
+    }
+    solid  = Premultiply (color, 1.0f);
+    left   = (i32) floorf (x0);
+    right  = (i32) ceilf (x1);
+    top    = (i32) floorf (y0);
+    bottom = (i32) ceilf (y1);
+    for (py = top; py < bottom; py++)
+    {
+        cover_y = fminf ((f32) (py + 1), y1) - fmaxf ((f32) py, y0);
+        for (px = left; px < right; px++)
+        {
+            cover_x = fminf ((f32) (px + 1), x1) - fmaxf ((f32) px, x0);
+            if (cover_x >= 1.0f && cover_y >= 1.0f && (solid >> 24) == 255)
+            {
+                pixels[py * stride + px] = solid;
+            }
+            else
+            {
+                BlendPixel (px, py, color, cover_x * cover_y);
+            }
+        }
+    }
+}
+
+// Signed distance to a rounded rectangle centred at the origin with half extents (hx, hy).
+static f32
+RoundedRectDistance (f32 px, f32 py, f32 hx, f32 hy, f32 radius)
+{
+    f32 qx;
+    f32 qy;
+    f32 outside;
+    f32 inside;
+
+    qx      = fabsf (px) - hx + radius;
+    qy      = fabsf (py) - hy + radius;
+    outside = sqrtf (fmaxf (qx, 0.0f) * fmaxf (qx, 0.0f) + fmaxf (qy, 0.0f) * fmaxf (qy, 0.0f));
+    inside  = fminf (fmaxf (qx, qy), 0.0f);
+    return outside + inside - radius;
+}
+
+void
+Canvas::FillRoundedRect (Rect logical, f32 radius, Color color)
+{
+    f32  cx;
+    f32  cy;
+    f32  hx;
+    f32  hy;
+    f32  r;
+    i32  px;
+    i32  py;
+    i32  left;
+    i32  right;
+    i32  top;
+    i32  bottom;
+    f32  distance;
+    Rect clip;
+    f32  corner;
+
+    if (radius <= 0.5f)
+    {
+        FillRect (logical, color);
+        return;
+    }
+    clip   = clips.Last ();
+    cx     = (logical.x + logical.w * 0.5f) * scale;
+    cy     = (logical.y + logical.h * 0.5f) * scale;
+    hx     = logical.w * 0.5f * scale;
+    hy     = logical.h * 0.5f * scale;
+    r      = fminf (radius * scale, fminf (hx, hy));
+    left   = (i32) fmaxf (floorf (cx - hx), clip.x);
+    right  = (i32) fminf (ceilf (cx + hx), clip.x + clip.w);
+    top    = (i32) fmaxf (floorf (cy - hy), clip.y);
+    bottom = (i32) fminf (ceilf (cy + hy), clip.y + clip.h);
+    corner = r + 1.0f;
+    for (py = top; py < bottom; py++)
+    {
+        for (px = left; px < right; px++)
+        {
+            // Only the corner regions need the distance function.
+            if (fabsf ((f32) px + 0.5f - cx) < hx - corner || fabsf ((f32) py + 0.5f - cy) < hy - corner)
+            {
+                if ((f32) px >= cx - hx && (f32) px + 1 <= cx + hx && (f32) py >= cy - hy && (f32) py + 1 <= cy + hy)
+                {
+                    BlendPixel (px, py, color, 1.0f);
+                    continue;
+                }
+            }
+            distance = RoundedRectDistance ((f32) px + 0.5f - cx, (f32) py + 0.5f - cy, hx, hy, r);
+            BlendPixel (px, py, color, 0.5f - distance);
+        }
+    }
+}
+
+void
+Canvas::StrokeRoundedRect (Rect logical, f32 radius, f32 thickness, Color color)
+{
+    f32  cx;
+    f32  cy;
+    f32  hx;
+    f32  hy;
+    f32  r;
+    f32  t;
+    i32  px;
+    i32  py;
+    i32  left;
+    i32  right;
+    i32  top;
+    i32  bottom;
+    f32  distance;
+    f32  coverage;
+    Rect clip;
+
+    clip   = clips.Last ();
+    cx     = (logical.x + logical.w * 0.5f) * scale;
+    cy     = (logical.y + logical.h * 0.5f) * scale;
+    hx     = logical.w * 0.5f * scale;
+    hy     = logical.h * 0.5f * scale;
+    r      = fminf (fmaxf (radius * scale, 0.0f), fminf (hx, hy));
+    t      = fmaxf (thickness * scale, 1.0f);
+    left   = (i32) fmaxf (floorf (cx - hx - 1), clip.x);
+    right  = (i32) fminf (ceilf (cx + hx + 1), clip.x + clip.w);
+    top    = (i32) fmaxf (floorf (cy - hy - 1), clip.y);
+    bottom = (i32) fminf (ceilf (cy + hy + 1), clip.y + clip.h);
+    for (py = top; py < bottom; py++)
+    {
+        for (px = left; px < right; px++)
+        {
+            distance = RoundedRectDistance ((f32) px + 0.5f - cx, (f32) py + 0.5f - cy, hx, hy, r);
+            // Inside band [-t, 0] of the shape boundary.
+            coverage = fminf (0.5f - distance, distance + t + 0.5f);
+            if (coverage > 0.0f)
+            {
+                BlendPixel (px, py, color, coverage);
+            }
+        }
+    }
+}
+
+void
+Canvas::FillCircle (f32 cx, f32 cy, f32 radius, Color color)
+{
+    FillRoundedRect (MakeRect (cx - radius, cy - radius, radius * 2, radius * 2), radius, color);
+}
+
+void
+Canvas::Line (f32 x0, f32 y0, f32 x1, f32 y1, f32 thickness, Color color)
+{
+    f32  ax;
+    f32  ay;
+    f32  bx;
+    f32  by;
+    f32  dx;
+    f32  dy;
+    f32  length_squared;
+    f32  half;
+    i32  px;
+    i32  py;
+    i32  left;
+    i32  right;
+    i32  top;
+    i32  bottom;
+    f32  t;
+    f32  qx;
+    f32  qy;
+    f32  distance;
+    Rect clip;
+
+    clip           = clips.Last ();
+    ax             = x0 * scale;
+    ay             = y0 * scale;
+    bx             = x1 * scale;
+    by             = y1 * scale;
+    dx             = bx - ax;
+    dy             = by - ay;
+    length_squared = dx * dx + dy * dy;
+    half           = fmaxf (thickness * scale, 1.0f) * 0.5f;
+    left           = (i32) fmaxf (floorf (fminf (ax, bx) - half - 1), clip.x);
+    right          = (i32) fminf (ceilf (fmaxf (ax, bx) + half + 1), clip.x + clip.w);
+    top            = (i32) fmaxf (floorf (fminf (ay, by) - half - 1), clip.y);
+    bottom         = (i32) fminf (ceilf (fmaxf (ay, by) + half + 1), clip.y + clip.h);
+    for (py = top; py < bottom; py++)
+    {
+        for (px = left; px < right; px++)
+        {
+            qx       = (f32) px + 0.5f - ax;
+            qy       = (f32) py + 0.5f - ay;
+            t        = length_squared > 0 ? fminf (fmaxf ((qx * dx + qy * dy) / length_squared, 0.0f), 1.0f) : 0.0f;
+            qx       = qx - dx * t;
+            qy       = qy - dy * t;
+            distance = sqrtf (qx * qx + qy * qy) - half;
+            BlendPixel (px, py, color, 0.5f - distance);
+        }
+    }
+}
+
+void
+Canvas::BlendMask (i32 px, i32 py, const u8 * mask, i32 mask_width, i32 mask_height, Color color)
+{
+    i32  x;
+    i32  y;
+    Rect clip;
+    i32  left;
+    i32  right;
+    i32  top;
+    i32  bottom;
+    u8   value;
+
+    clip   = clips.Last ();
+    left   = px > (i32) clip.x ? px : (i32) clip.x;
+    top    = py > (i32) clip.y ? py : (i32) clip.y;
+    right  = px + mask_width < (i32) (clip.x + clip.w) ? px + mask_width : (i32) (clip.x + clip.w);
+    bottom = py + mask_height < (i32) (clip.y + clip.h) ? py + mask_height : (i32) (clip.y + clip.h);
+    for (y = top; y < bottom; y++)
+    {
+        for (x = left; x < right; x++)
+        {
+            value = mask[(y - py) * mask_width + (x - px)];
+            if (value != 0)
+            {
+                pixels[y * stride + x] = Over (pixels[y * stride + x], Premultiply (color, (f32) value / 255.0f));
+            }
+        }
+    }
+}
+
+}        // namespace ui

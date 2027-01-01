@@ -1,61 +1,122 @@
+// iloader: the graphical front end (Wayland).
+
+#include "gui/app.h"
+#include "net/tls.h"
 #include "rt/log.h"
-#include "rt/loop.h"
-#include "rt/str.h"
 
-#include <mbedtls/sha256.h>
-#include <mbedtls/version.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
-static void
-OnStartupTimer (void * ctx, i32 timer)
+static rt::Status
+RenderPages (gui::App * app, rt::StrView directory, f32 scale)
 {
-    rt::EventLoop * loop;
+    const gui::Page    pages[] = {gui::Page::Install, gui::Page::Apps, gui::Page::Devices, gui::Page::Account, gui::Page::Settings};
+    const char * const names[] = {"install", "apps", "devices", "account", "settings"};
+    rt::Status         status;
+    usize              i;
+    rt::String         path;
 
-    (void) timer;
-    loop = (rt::EventLoop *) ctx;
-    rt::LogInfo ("event loop ok");
-    loop->Stop ();
+    status = app->InitHeadless ();
+    if (status.Failed ())
+    {
+        return status;
+    }
+    for (i = 0; i < 5; i++)
+    {
+        path   = rt::String::Format ("%.*s/%s.png", (int) directory.size, directory.data, names[i]);
+        status = app->RenderPng (pages[i], path.View (), 1000, 680, scale);
+        if (status.Failed ())
+        {
+            return status;
+        }
+    }
+    return rt::Status::Ok ();
 }
 
 int
-main ()
+main (int argc, char ** argv)
 {
-    rt::EventLoop   loop;
-    rt::Status      status;
-    rt::Result<i32> timer;
-    rt::String      digest_hex;
-    unsigned char   digest[32];
-    usize           i;
+    gui::App *   app;
+    rt::Status   status;
+    int          i;
+    const char * render;
+    const char * script;
+    f32          scale;
 
-    rt::LogInfo ("iloader %s (mbedTLS %s)", ILOADER_VERSION, MBEDTLS_VERSION_STRING);
-
-    if (mbedtls_sha256 ((const unsigned char *) "abc", 3, digest, 0) != 0)
+    render = nullptr;
+    script = nullptr;
+    scale  = 1.0f;
+    for (i = 1; i < argc; i++)
     {
-        rt::LogError ("mbedtls_sha256 failed");
-        return 1;
+        if (strcmp (argv[i], "-v") == 0)
+        {
+            rt::SetLogLevel (rt::LogLevel::Debug);
+        }
+        else if (strcmp (argv[i], "--render") == 0 && i + 1 < argc)
+        {
+            // Renders every page to DIR/<page>.png without a compositor.
+            i++;
+            render = argv[i];
+        }
+        else if (strcmp (argv[i], "--script") == 0 && i + 1 < argc)
+        {
+            // With --render DIR: replays a UI script headlessly (see App::RunScript).
+            i++;
+            script = argv[i];
+        }
+        else if (strcmp (argv[i], "--scale") == 0 && i + 1 < argc)
+        {
+            i++;
+            scale = (f32) atof (argv[i]);
+        }
+        else if (strcmp (argv[i], "--version") == 0)
+        {
+            printf ("iloader %s\n", ILOADER_VERSION);
+            return 0;
+        }
     }
-    for (i = 0; i < sizeof (digest); i++)
-    {
-        digest_hex.AppendFormat ("%02x", digest[i]);
-    }
-    rt::LogInfo ("sha256(\"abc\") = %s", digest_hex.CStr ());
-
-    status = loop.Init ();
+    status = net::CryptoInit ();
     if (status.Failed ())
     {
-        rt::LogError ("%s failed (errno %d)", status.error.what, status.error.code);
+        fprintf (stderr, "iloader: %s\n", status.error.what);
         return 1;
     }
-    timer = loop.AddTimer (10, 0, OnStartupTimer, &loop);
-    if (timer.Failed ())
+    app = new gui::App ();
+    if (render != nullptr && script != nullptr)
     {
-        rt::LogError ("%s failed (errno %d)", timer.error.what, timer.error.code);
-        return 1;
+        status = app->InitHeadless ();
+        if (!status.Failed ())
+        {
+            status = app->RunScript (script, render);
+        }
+        delete app;
+        if (status.Failed ())
+        {
+            fprintf (stderr, "iloader: %s\n", status.error.what);
+            return 1;
+        }
+        return 0;
     }
-    status = loop.Run ();
+    if (render != nullptr)
+    {
+        status = RenderPages (app, render, scale);
+        delete app;
+        if (status.Failed ())
+        {
+            fprintf (stderr, "iloader: %s\n", status.error.what);
+            return 1;
+        }
+        return 0;
+    }
+    status = app->Init ();
     if (status.Failed ())
     {
-        rt::LogError ("%s failed (errno %d)", status.error.what, status.error.code);
+        fprintf (stderr, "iloader: %s\n", status.error.what);
+        delete app;
         return 1;
     }
+    app->Run ();
+    delete app;
     return 0;
 }

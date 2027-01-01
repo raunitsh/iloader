@@ -43,3 +43,7 @@ void TestSignPackage ();
 void TestSrpVectors ();
 void TestSrpRejectsBadServer ();
 void TestJson ();
+void TestFontGlyphBounds ();
+void TestKeymapParse ();
+void TestKeymapFromCompositor ();
+void TestCanvasClip ();

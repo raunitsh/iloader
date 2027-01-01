@@ -1,0 +1,22 @@
+# Walks through the main pages with synthetic input. Run with:
+#   iloader --render OUT_DIR --script tests/ui/smoke.script
+shot 01-install
+click 110 145
+shot 02-apps
+click 110 229
+click 490 207
+type someone@example.com
+key tab
+type hunter2
+shot 03-account-typed
+key backspace
+key backspace
+shot 04-account-edited
+click 110 271
+shot 05-settings
+click 110 103
+click 614 231
+shot 06-browser
+key escape
+drop /nonexistent/Missing.ipa
+shot 07-dropped

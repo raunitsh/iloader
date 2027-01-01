@@ -47,6 +47,10 @@ static const TestCase AllTests[] = {
     {"apple.srp_vectors", TestSrpVectors},
     {"apple.srp_rejects_bad_server", TestSrpRejectsBadServer},
     {"fmt.json", TestJson},
+    {"ui.font_glyph_bounds", TestFontGlyphBounds},
+    {"ui.keymap_parse", TestKeymapParse},
+    {"ui.keymap_from_compositor", TestKeymapFromCompositor},
+    {"ui.canvas_clip", TestCanvasClip},
 };
 
 static i32 failed_checks;

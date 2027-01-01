@@ -1,6 +1,7 @@
 // iloader-cli: command-line front end. The GUI and the systemd refresh timer share the same core.
 
 #include "apple/anisette.h"
+#include "core/autorefresh.h"
 #include "core/sideload.h"
 #include "core/store.h"
 #include "rt/time.h"
@@ -53,6 +54,7 @@ PrintUsage ()
            "  list                 apps installed by iloader and when they expire\n"
            "  refresh [--all]      re-sign apps expiring within 2 days (or all) on the device\n"
            "  anisette             check the anisette (machine identity) service\n"
+           "  timer on|off|status  automatic refresh every 6 hours (systemd user timer)\n"
            "  sign IN.ipa OUT.ipa --cert CERT.pem --key KEY.pem --profile P.mobileprovision\n"
            "       [--chain CA.pem] [--bundle-id ID]\n"
            "                       re-sign with an existing certificate and profile\n",
@@ -694,6 +696,33 @@ CommandRefresh (const CliArgs & args)
     return 0;
 }
 
+static int
+CommandTimer (const CliArgs & args)
+{
+    rt::Status status;
+    rt::String cli;
+
+    if (args.operand_count == 1 && args.operands[0].Equals ("on"))
+    {
+        cli    = core::SiblingExecutable ("iloader-cli");
+        status = core::EnableAutoRefresh (cli.View ());
+    }
+    else if (args.operand_count == 1 && args.operands[0].Equals ("off"))
+    {
+        status = core::DisableAutoRefresh ();
+    }
+    else
+    {
+        status = rt::Status::Ok ();
+    }
+    if (status.Failed ())
+    {
+        return Fail (status.error);
+    }
+    printf ("automatic refresh is %s\n", core::AutoRefreshEnabled () ? "on" : "off");
+    return 0;
+}
+
 int
 main (int argc, char ** argv)
 {
@@ -765,6 +794,10 @@ main (int argc, char ** argv)
     if (args.command.Equals ("refresh"))
     {
         return CommandRefresh (args);
+    }
+    if (args.command.Equals ("timer"))
+    {
+        return CommandTimer (args);
     }
     PrintUsage ();
     return 2;
