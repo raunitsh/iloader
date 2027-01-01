@@ -76,6 +76,7 @@ struct Ui
     u64                 now_ms;
     bool                animating;        // Something needs another frame soon.
     bool                redraw;           // Input changed state; draw again even without new events.
+    rt::Vec<u64>        revealed;         // Secret fields whose text is currently shown.
 
     Ui ();
 
@@ -85,7 +86,8 @@ struct Ui
     bool Hovered (Rect rect) const;
     bool Button (u64 id, Rect rect, rt::StrView label, ButtonStyle style, bool enabled);
     bool Selectable (u64 id, Rect rect, bool selected);
-    // Returns true when Enter is pressed in the field.
+    // Returns true when Enter is pressed in the field. Secret fields get an eye button that
+    // toggles between bullets and plain text.
     bool TextField (u64 id, Rect rect, rt::String * value, rt::StrView placeholder, bool secret);
     void Label (f32 x, f32 y, rt::StrView text, f32 size, Color color, Font * font);
     void LabelIn (Rect rect, rt::StrView text, f32 size, Color color, Font * font, Align align);

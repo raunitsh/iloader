@@ -70,7 +70,7 @@ HashId (rt::StrView text, u64 seed)
 }
 
 Ui::Ui () :
-    canvas (nullptr), window (nullptr), regular (nullptr), medium (nullptr), theme (LightTheme ()), mouse_x (-1), mouse_y (-1), mouse_down (false), mouse_pressed (false), mouse_released (false), scroll (0), hot (0), active (0), focus (0), previous_field (0), focus_next (false), keys (), paste (), has_paste (false), dropped (), cursor (CursorShape::Default), caret (0), anchor (0), caret_owner (0), now_ms (0), animating (false), redraw (false)
+    canvas (nullptr), window (nullptr), regular (nullptr), medium (nullptr), theme (LightTheme ()), mouse_x (-1), mouse_y (-1), mouse_down (false), mouse_pressed (false), mouse_released (false), scroll (0), hot (0), active (0), focus (0), previous_field (0), focus_next (false), keys (), paste (), has_paste (false), dropped (), cursor (CursorShape::Default), caret (0), anchor (0), caret_owner (0), now_ms (0), animating (false), redraw (false), revealed ()
 {
 }
 
@@ -336,6 +336,49 @@ ReplaceSelection (rt::String * value, usize * caret, usize * anchor, rt::StrView
     *anchor = *caret;
 }
 
+static bool
+IsRevealed (const rt::Vec<u64> & revealed, u64 id)
+{
+    usize i;
+
+    for (i = 0; i < revealed.Size (); i++)
+    {
+        if (revealed[i] == id)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void
+ToggleRevealed (rt::Vec<u64> * revealed, u64 id)
+{
+    usize i;
+
+    for (i = 0; i < revealed->Size (); i++)
+    {
+        if ((*revealed)[i] == id)
+        {
+            revealed->RemoveAt (i);
+            return;
+        }
+    }
+    revealed->Push (id);
+}
+
+// An eye outline with a pupil; crossed out while the text is hidden.
+static void
+DrawEye (Canvas * canvas, f32 cx, f32 cy, bool open, Color color)
+{
+    canvas->StrokeRoundedRect (MakeRect (cx - 8, cy - 5, 16, 10), 5, 1.5f, color);
+    canvas->FillCircle (cx, cy, 2.3f, color);
+    if (!open)
+    {
+        canvas->Line (cx - 7, cy + 6, cx + 7, cy - 6, 1.6f, color);
+    }
+}
+
 bool
 Ui::TextField (u64 id, Rect rect, rt::String * value, rt::StrView placeholder, bool secret)
 {
@@ -355,9 +398,34 @@ Ui::TextField (u64 id, Rect rect, rt::String * value, rt::StrView placeholder, b
     rt::String   prefix;
     rt::StrView  paste_view;
     rt::String   clean;
+    bool         has_eye;
+    Rect         eye;
+    Rect         text_area;
+    bool         over_eye;
+    u64          eye_id;
 
     submitted = false;
-    over      = Hovered (rect);
+    has_eye   = secret;
+    eye       = MakeRect (rect.x + rect.w - 36, rect.y, 36, rect.h);
+    eye_id    = id ^ 0x5EE5EE5EE5EE5EEull;
+    text_area = has_eye ? MakeRect (rect.x, rect.y, rect.w - 36, rect.h) : rect;
+    over_eye  = has_eye && Hovered (eye);
+    if (over_eye)
+    {
+        hot    = eye_id;
+        cursor = CursorShape::Pointer;
+        if (mouse_pressed)
+        {
+            active = eye_id;
+        }
+        if (mouse_released && active == eye_id)
+        {
+            ToggleRevealed (&revealed, id);
+            focus = id;
+        }
+    }
+    secret = secret && !IsRevealed (revealed, id);
+    over   = Hovered (text_area);
     if (focus_next)
     {
         focus       = id;
@@ -503,7 +571,11 @@ Ui::TextField (u64 id, Rect rect, rt::String * value, rt::StrView placeholder, b
     canvas->StrokeRoundedRect (rect, 7, focus == id ? 2.0f : 1.0f, focus == id ? theme.accent : (over ? Mix (theme.border, theme.muted, 0.4f) : theme.border));
     text_x   = rect.x + 10;
     baseline = rect.y + rect.h * 0.5f + regular->Ascent (FieldTextSize) * 0.36f;
-    canvas->PushClip (rect.Inset (6, 2));
+    if (has_eye)
+    {
+        DrawEye (canvas, eye.x + eye.w * 0.5f - 2, eye.y + eye.h * 0.5f, !secret, over_eye ? theme.text : theme.muted);
+    }
+    canvas->PushClip (text_area.Inset (6, 2));
     shown = secret ? Masked (value->View ()) : value->Clone ();
     if (value->Empty () && focus != id)
     {
