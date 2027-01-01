@@ -37,6 +37,13 @@ static const TestCase AllTests[] = {
     {"rt.iso8601", TestIso8601},
     {"rt.file_round_trip", TestFileRoundTrip},
     {"rt.path_helpers", TestPathHelpers},
+    {"fmt.crc32", TestCrc32},
+    {"fmt.deflate_round_trip", TestDeflateRoundTrip},
+    {"fmt.inflate_rejects_garbage", TestInflateRejectsGarbage},
+    {"fmt.zip_round_trip", TestZipRoundTrip},
+    {"fmt.zip_reads_python_archive", TestZipReadsPythonArchive},
+    {"sign.der_entitlements", TestDerEntitlements},
+    {"sign.package", TestSignPackage},
 };
 
 static i32 failed_checks;

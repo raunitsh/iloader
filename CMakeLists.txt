@@ -39,6 +39,7 @@ foreach(patch mbedtls-empty-issuer)
         endif()
     endif()
 endforeach()
+set(CMAKE_WARN_DEPRECATED OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/mbedtls EXCLUDE_FROM_ALL SYSTEM)
 
 # --- Project rules applied to every target we ship (Tier A: no C++ runtime, libc only)
@@ -70,15 +71,23 @@ iloader_apply_rules(rt)
 
 # Everything except the front ends: formats, networking, device protocols, Apple services, signing.
 add_library(core STATIC
+    src/crypto/digest.cpp
     src/device/afc.cpp
     src/device/installer.cpp
     src/device/lockdown.cpp
     src/device/usbmux.cpp
+    src/fmt/inflate.cpp
     src/fmt/plist.cpp
     src/fmt/plist_binary.cpp
     src/fmt/plist_xml.cpp
+    src/fmt/zip.cpp
     src/net/socket.cpp
-    src/net/tls.cpp)
+    src/net/tls.cpp
+    src/sign/bundle.cpp
+    src/sign/cms.cpp
+    src/sign/der.cpp
+    src/sign/identity.cpp
+    src/sign/macho.cpp)
 iloader_apply_rules(core)
 target_link_libraries(core PUBLIC rt mbedtls mbedx509 mbedcrypto)
 
@@ -101,7 +110,8 @@ add_executable(iloader-tests
     tests/rt_result_test.cpp
     tests/rt_sort_test.cpp
     tests/rt_str_test.cpp
-    tests/rt_vec_test.cpp)
+    tests/rt_vec_test.cpp
+    tests/sign_test.cpp)
 iloader_apply_rules(iloader-tests)
 target_compile_definitions(iloader-tests PRIVATE ILOADER_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
 target_link_libraries(iloader-tests PRIVATE core)
