@@ -4,6 +4,13 @@ Signs and installs `.ipa` files on iPhone and iPad from Linux with a (free) Appl
 AltServer or Sideloadly. Native Wayland GUI plus a command-line tool. Written in C++20 without the
 C++ standard library; the only dependencies are libc and a vendored mbedTLS.
 
+| | |
+|---|---|
+| ![Install page](docs/screenshots/install.png) | ![Install page, dark theme](docs/screenshots/install-dark.png) |
+| ![Account page](docs/screenshots/account.png) | ![Settings page](docs/screenshots/settings.png) |
+
+The screenshots are drawn by iLoader itself (`iloader --render DIR --script FILE`, see Testing).
+
 ## Build and install
 
 ```sh
