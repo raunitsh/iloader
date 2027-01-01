@@ -67,6 +67,7 @@ struct App
     bool                          last_result_ok;
     bool                          revoke_any;
     rt::String                    anisette_server;
+    rt::String                    saved_anisette_server;
     bool                          auto_refresh;
     rt::Vec<Toast>                toasts;
     rt::Vec<u32>                  headless_pixels;

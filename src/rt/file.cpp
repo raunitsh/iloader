@@ -77,8 +77,23 @@ WriteAll (i32 fd, const void * data, usize size)
     return Status::Ok ();
 }
 
+static Status
+WriteViaTemporary (StrView path, const void * data, usize size, u32 mode, bool durable);
+
 Status
 WriteFileAtomic (StrView path, const void * data, usize size, u32 mode)
+{
+    return WriteViaTemporary (path, data, size, mode, true);
+}
+
+Status
+ReplaceFile (StrView path, const void * data, usize size, u32 mode)
+{
+    return WriteViaTemporary (path, data, size, mode, false);
+}
+
+static Status
+WriteViaTemporary (StrView path, const void * data, usize size, u32 mode, bool durable)
 {
     String final_name;
     String temp_name;
@@ -93,7 +108,7 @@ WriteFileAtomic (StrView path, const void * data, usize size, u32 mode)
         return Status::Fail (SystemError ("open"));
     }
     status = WriteAll (fd, data, size);
-    if (!status.Failed () && fsync (fd) != 0)
+    if (!status.Failed () && durable && fsync (fd) != 0)
     {
         status = Status::Fail (SystemError ("fsync"));
     }

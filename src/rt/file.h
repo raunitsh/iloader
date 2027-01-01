@@ -12,6 +12,9 @@ Result<Bytes> ReadFile (StrView path);
 // Writes to a temporary file next to path and renames it over path, so readers never see a partial file.
 Status WriteFileAtomic (StrView path, const void * data, usize size, u32 mode);
 Status WriteFile (StrView path, const void * data, usize size);
+// Like WriteFileAtomic but without waiting for the disk (no fsync): for unimportant state such as
+// preferences, where a lost write after a crash is harmless and UI latency matters.
+Status ReplaceFile (StrView path, const void * data, usize size, u32 mode);
 
 bool                PathExists (StrView path);
 bool                IsDirectory (StrView path);

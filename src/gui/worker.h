@@ -18,7 +18,8 @@ enum class JobType
     Sideload,
     Refresh,
     Uninstall,
-    ListDeviceApps
+    ListDeviceApps,
+    AutoRefresh
 };
 
 struct Job

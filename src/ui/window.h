@@ -82,6 +82,7 @@ struct Window
     u32                 sync_callback;
     ShmBuffer           buffers[2];
     ShmBuffer *         current;
+    rt::Vec<u32>        back;         // Frames are drawn here and copied to the shm buffer in one pass.
     i32                 width;        // Logical size.
     i32                 height;
     i32                 pending_width;

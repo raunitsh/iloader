@@ -1,4 +1,5 @@
 #include "gui/worker.h"
+#include "core/autorefresh.h"
 #include "core/store.h"
 #include "rt/log.h"
 
@@ -322,6 +323,15 @@ Worker::Run ()
                 status         = core::RefreshApps (account.value, &anisette, target.value, job.flag ? 400 * 86400 : 2 * 86400, options, &refreshed);
                 result.ok      = !status.Failed ();
                 result.message = status.Failed () ? rt::String::From (status.error.what) : rt::String::Format ("Refreshed %zu app%s.", refreshed, refreshed == 1 ? "" : "s");
+                break;
+            case JobType::AutoRefresh:
+                // systemctl can take a moment; the UI must not wait for it.
+                status    = job.flag ? core::EnableAutoRefresh (job.text.View ()) : core::DisableAutoRefresh ();
+                result.ok = !status.Failed ();
+                if (status.Failed ())
+                {
+                    result.message = rt::String::From (status.error.what);
+                }
                 break;
             case JobType::Uninstall:
             case JobType::ListDeviceApps:

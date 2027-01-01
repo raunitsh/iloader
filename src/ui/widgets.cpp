@@ -70,7 +70,7 @@ HashId (rt::StrView text, u64 seed)
 }
 
 Ui::Ui () :
-    canvas (nullptr), window (nullptr), regular (nullptr), medium (nullptr), theme (LightTheme ()), mouse_x (-1), mouse_y (-1), mouse_down (false), mouse_pressed (false), mouse_released (false), scroll (0), hot (0), active (0), focus (0), previous_field (0), focus_next (false), keys (), paste (), has_paste (false), dropped (), cursor (CursorShape::Default), caret (0), anchor (0), caret_owner (0), now_ms (0), animating (false), redraw (false), revealed (), wake_ms (0)
+    canvas (nullptr), window (nullptr), regular (nullptr), medium (nullptr), theme (LightTheme ()), mouse_x (-1), mouse_y (-1), mouse_down (false), mouse_pressed (false), mouse_released (false), scroll (0), hot (0), active (0), focus (0), previous_field (0), focus_next (false), keys (), paste (), has_paste (false), dropped (), cursor (CursorShape::Default), caret (0), anchor (0), caret_owner (0), now_ms (0), animating (false), redraw (false), revealed (), wake_ms (0), had_input (false)
 {
 }
 
@@ -150,6 +150,9 @@ Ui::BeginFrame (Canvas * target, Window * source, u64 time_ms)
                 break;
         }
     }
+    // Input handled during this frame may change what was already drawn earlier in it (a theme
+    // switch, a page change), so any input gets one follow-up frame.
+    had_input = !window->events.Empty ();
     window->events.Clear ();
     canvas->Clear (theme.background);
 }
@@ -157,6 +160,10 @@ Ui::BeginFrame (Canvas * target, Window * source, u64 time_ms)
 void
 Ui::EndFrame ()
 {
+    if (had_input)
+    {
+        redraw = true;
+    }
     if (mouse_released)
     {
         active = 0;

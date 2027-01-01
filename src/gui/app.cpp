@@ -133,7 +133,7 @@ OnUsbmuxReadable (void * ctx, i32 fd, u32 events)
 // --- Lifecycle
 
 App::App () :
-    window (), canvas (), ui (), regular (), medium (), worker (), loop (), usbmux (), usbmux_listening (false), page (Page::Install), dark (false), devices (), selected_udid (), account (), installed (), device_apps (), device_apps_udid (), device_apps_loading (false), apple_id (), password (), code_input (), ipa_path (), ipa_info (), last_result (), last_result_ok (false), revoke_any (false), anisette_server (), auto_refresh (false), toasts (), headless_pixels (), browser_open (false), browser_path (), browser_entries (), browser_scroll (0), apps_scroll (0), devices_scroll (0), running (true)
+    window (), canvas (), ui (), regular (), medium (), worker (), loop (), usbmux (), usbmux_listening (false), page (Page::Install), dark (false), devices (), selected_udid (), account (), installed (), device_apps (), device_apps_udid (), device_apps_loading (false), apple_id (), password (), code_input (), ipa_path (), ipa_info (), last_result (), last_result_ok (false), revoke_any (false), anisette_server (), saved_anisette_server (), auto_refresh (false), toasts (), headless_pixels (), browser_open (false), browser_path (), browser_entries (), browser_scroll (0), apps_scroll (0), devices_scroll (0), running (true)
 {
 }
 
@@ -311,7 +311,8 @@ App::LoadSettings ()
     }
     anisette_path = core::AnisettePath ();
     provider.Load (anisette_path.View ());
-    anisette_server = provider.server.Clone ();
+    anisette_server       = provider.server.Clone ();
+    saved_anisette_server = provider.server.Clone ();
 }
 
 void
@@ -319,6 +320,7 @@ App::SaveSettings ()
 {
     fmt::Plist              settings;
     rt::String              path;
+    rt::String              xml;
     apple::AnisetteProvider provider;
     rt::String              anisette_path;
 
@@ -326,16 +328,21 @@ App::SaveSettings ()
     settings.Set ("dark", fmt::Plist::MakeBool (dark));
     settings.Set ("revoke_any", fmt::Plist::MakeBool (revoke_any));
     path = SettingsPath ();
-    core::WritePrivatePlist (path.View (), settings);
+    xml  = fmt::WritePlistXml (settings);
+    // Called from the UI thread on clicks: no fsync, so the window never waits on the disk.
+    rt::MakeDirs (rt::DirName (path.View ()), 0700);
+    rt::ReplaceFile (path.View (), xml.CStr (), xml.Size (), 0600);
+    if (anisette_server.View ().Equals (saved_anisette_server.View ()))
+    {
+        return;
+    }
+    // A different server means provisioning this machine again with it.
     anisette_path = core::AnisettePath ();
     provider.Load (anisette_path.View ());
-    if (!provider.server.View ().Equals (anisette_server.View ()))
-    {
-        // A different server means provisioning this machine again with it.
-        provider.server = anisette_server.Clone ();
-        provider.adi_pb.Clear ();
-        provider.Save ();
-    }
+    provider.server = anisette_server.Clone ();
+    provider.adi_pb.Clear ();
+    provider.Save ();
+    saved_anisette_server = anisette_server.Clone ();
 }
 
 void
@@ -511,6 +518,13 @@ App::OnResults ()
                 Notify (results[i].message.View (), !results[i].ok);
                 ReloadInstalled ();
                 account = core::LoadAccount ();
+                break;
+            case JobType::AutoRefresh:
+                auto_refresh = core::AutoRefreshEnabled ();
+                if (!results[i].ok)
+                {
+                    Notify (results[i].message.View (), true);
+                }
                 break;
             case JobType::ListDeviceApps:
                 device_apps_loading = false;
@@ -1138,11 +1152,10 @@ App::DrawAccount (ui::Rect area)
 void
 App::DrawSettings (ui::Rect area)
 {
-    f32        y;
-    ui::Rect   card;
-    rt::Status status;
-    rt::String cli;
-    bool       save;
+    f32      y;
+    ui::Rect card;
+    bool     save;
+    Job      job;
 
     y    = DrawPageHeader (area, "Settings", "");
     card = ui::MakeRect (area.x, y, area.w, 120);
@@ -1151,13 +1164,12 @@ App::DrawSettings (ui::Rect area)
     ui.Paragraph (card.x + 24, card.y + 46, card.w - 220, "Re-signs apps every 6 hours in the background (a systemd user timer) while a device is connected, so they don't expire.", 13, ui.theme.muted);
     if (ui.Button (0xE0001, ui::MakeRect (card.x + card.w - 150, card.y + 40, 126, 36), auto_refresh ? "Turn off" : "Turn on", auto_refresh ? ui::ButtonStyle::Secondary : ui::ButtonStyle::Primary, true))
     {
-        cli    = core::SiblingExecutable ("iloader-cli");
-        status = auto_refresh ? core::DisableAutoRefresh () : core::EnableAutoRefresh (cli.View ());
-        if (status.Failed ())
-        {
-            Notify (status.error.what, true);
-        }
-        auto_refresh = core::AutoRefreshEnabled ();
+        job      = Job ();
+        job.type = JobType::AutoRefresh;
+        job.flag = !auto_refresh;
+        job.text = core::SiblingExecutable ("iloader-cli");
+        worker.Submit (rt::Move (job));
+        auto_refresh = !auto_refresh;        // Shown right away; corrected if the job fails.
     }
     y += 136;
 
@@ -1409,6 +1421,8 @@ App::Frame ()
 {
     u64 started;
     u64 elapsed;
+    u64 cleared;
+    u64 drawn;
 
     if (!window.BeginFrame (&canvas))
     {
@@ -1416,13 +1430,15 @@ App::Frame ()
     }
     started = rt::MonotonicMs ();
     ui.BeginFrame (&canvas, &window, started);
+    cleared = rt::MonotonicMs ();
     DrawAll ();
+    drawn = rt::MonotonicMs ();
     ui.EndFrame ();
     window.EndFrame ();
     elapsed = rt::MonotonicMs () - started;
     if (elapsed > 12)
     {
-        rt::LogDebug ("slow frame: %llu ms (%dx%d at scale %.2f)", (unsigned long long) elapsed, canvas.width, canvas.height, (f64) canvas.scale);
+        rt::LogDebug ("slow frame: %llu ms on page %d%s (clear %llu, draw %llu, submit %llu; %dx%d at scale %.2f)", (unsigned long long) elapsed, (int) page, browser_open ? " + file browser" : "", (unsigned long long) (cleared - started), (unsigned long long) (drawn - cleared), (unsigned long long) (started + elapsed - drawn), canvas.width, canvas.height, (f64) canvas.scale);
     }
 }
 
@@ -1539,6 +1555,7 @@ App::RunScript (rt::StrView script_path, rt::StrView output_directory)
     rt::Status            status;
     i32                   frames;
     u64                   started;
+    u64                   total;
 
     script = rt::ReadFile (script_path);
     if (script.Failed ())
@@ -1614,6 +1631,19 @@ App::RunScript (rt::StrView script_path, rt::StrView output_directory)
                 HeadlessFrame (1000, 680);
             }
             rt::LogInfo ("bench: %.2f ms per frame over %d frames", (f64) (rt::MonotonicMs () - started) / (f64) (x > 0 ? x : 1), (i32) x);
+        }
+        else if (command.Equals ("benchidle"))
+        {
+            // Like bench, but idle 100 ms between frames, as the live app is between inputs.
+            total = 0;
+            for (frames = 0; frames < (i32) x; frames++)
+            {
+                usleep (100000);
+                started = rt::MonotonicMs ();
+                HeadlessFrame (1000, 680);
+                total += rt::MonotonicMs () - started;
+            }
+            rt::LogInfo ("benchidle: %.2f ms per frame over %d frames", (f64) total / (f64) (x > 0 ? x : 1), (i32) x);
         }
         else if (command.Equals ("shot"))
         {

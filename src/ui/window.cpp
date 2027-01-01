@@ -63,7 +63,7 @@ static const u32 ModLock           = 2;
 static const u32 ModControl        = 4;
 
 Window::Window () :
-    wl (), registry (0), compositor (0), shm (0), wm_base (0), seat (0), decoration_manager (0), cursor_shape_manager (0), data_device_manager (0), fractional_manager (0), viewporter (0), outputs (), output_scales (), surface (0), xdg_surface (0), toplevel (0), decoration (0), fractional (0), viewport (0), pointer (0), keyboard (0), data_device (0), cursor_device (0), frame_callback (0), sync_callback (0), current (nullptr), width (0), height (0), pending_width (0), pending_height (0), scale (1.0f), integer_scale (1), configured (false), closed (false), dirty (true), synced (false), pointer_serial (0), input_serial (0), pointer_x (0), pointer_y (0), cursor (CursorShape::Default), keymap (), shift (false), ctrl (false), caps_lock (false), repeat_rate (25), repeat_delay (500), repeat_key (0), repeat_next_ms (0), events (), drag_offer (0), drag_offer_has_uris (false), selection_offer (0), offers (), offer_kinds (), drop_serial (0)
+    wl (), registry (0), compositor (0), shm (0), wm_base (0), seat (0), decoration_manager (0), cursor_shape_manager (0), data_device_manager (0), fractional_manager (0), viewporter (0), outputs (), output_scales (), surface (0), xdg_surface (0), toplevel (0), decoration (0), fractional (0), viewport (0), pointer (0), keyboard (0), data_device (0), cursor_device (0), frame_callback (0), sync_callback (0), current (nullptr), back (), width (0), height (0), pending_width (0), pending_height (0), scale (1.0f), integer_scale (1), configured (false), closed (false), dirty (true), synced (false), pointer_serial (0), input_serial (0), pointer_x (0), pointer_y (0), cursor (CursorShape::Default), keymap (), shift (false), ctrl (false), caps_lock (false), repeat_rate (25), repeat_delay (500), repeat_key (0), repeat_next_ms (0), events (), drag_offer (0), drag_offer_has_uris (false), selection_offer (0), offers (), offer_kinds (), drop_serial (0)
 {
     memset (buffers, 0, sizeof (buffers));
 }
@@ -1023,7 +1023,10 @@ Window::BeginFrame (Canvas * canvas)
     {
         return false;
     }
-    canvas->Begin (current->pixels, pixel_width, pixel_height, scale);
+    // Drawing reads and writes pixels many times; shared memory is slow for that, so the frame
+    // is composed in private memory and copied over once in EndFrame.
+    back.Resize ((usize) pixel_width * (usize) pixel_height);
+    canvas->Begin (back.Data (), pixel_width, pixel_height, scale);
     return true;
 }
 
@@ -1036,6 +1039,7 @@ Window::EndFrame ()
     WireMessage destination (0, 0);
     WireMessage commit (surface, SurfaceCommit);
 
+    memcpy (current->pixels, back.Data (), back.Size () * sizeof (u32));
     attach.Uint (current->id);
     attach.Int (0);
     attach.Int (0);
