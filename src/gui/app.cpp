@@ -229,10 +229,16 @@ App::Run ()
         loop.RunOnce (timeout);
         OnResults ();
         now = rt::MonotonicMs ();
-        if (now - last_minute > 30000)
+        if (now - last_minute > 5000)
         {
-            // Expiry countdowns move on.
-            last_minute  = now;
+            // Expiry countdowns move on, and the CLI or the refresh timer may have changed the
+            // saved account or app list.
+            last_minute = now;
+            if (!IsBusy ())
+            {
+                account = core::LoadAccount ();
+                ReloadInstalled ();
+            }
             window.dirty = true;
         }
         if (!usbmux_listening && now - last_usbmux_try > 2000)
@@ -486,6 +492,7 @@ App::OnResults ()
                 else
                 {
                     Notify (results[i].message.View (), true);
+                    account = core::LoadAccount ();
                 }
                 break;
             case JobType::Sideload:
